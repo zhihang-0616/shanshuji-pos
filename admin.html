@@ -1779,13 +1779,13 @@ function renderOrders(){
   const list=all.filter(o=>sqNorm(SQ.ord)!==''||ordFilter==='all'||(ordFilter==='warn'?anomalies(o).length>0:ordFilter==='unpaid'?(o.status!=='cancelled'&&!o.paid):ordFilter==='active'?(o.status==='new'||o.status==='making'||o.status==='done'):o.status===ordFilter))
     .sort((a,b)=>{const na=a.status==='new'?0:1,nb=b.status==='new'?0:1;if(na!==nb)return na-nb;const x=parseInt(a.no),y=parseInt(b.no);return(isNaN(x)||isNaN(y))?(b.createdAt||0)-(a.createdAt||0):(y-x||(b.createdAt||0)-(a.createdAt||0))});
   const cards=list.map(o=>{
-    const items=itemsBlock(o,true);
+    const items=itemsBlock(o,true,true);
     const opt=o.people?'':[o.flavor,o.spice,o.salt].filter(Boolean).join(' / ');
     const gear=(o.gear||[]).join('、');
     const nx=NEXT[o.status];
     const cdOn=cdCfg().on,cdCur=cdShow&&cdShow.id===o.id;
     return `<div class="oc st-${o.status}"${cdCur?' style="outline:3px solid var(--ac);outline-offset:2px"':''}>
-     <div class="oc-h"${cdOn?` onclick="cdShowOrder('${o.id}')" style="cursor:pointer" title="點一下：在客顯螢幕顯示這張訂單"`:''}><b>#${esc(o.no)}</b>${cdCur?'<span style="background:var(--ac);color:#000;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:800">🖥 客人螢幕顯示中</span>':''}<span class="oc-t">取餐 ${esc(o.time)}</span>${o.late?'<span class="mu" style="color:var(--bad)">【補單】</span>':''}${o.src&&o.src!=='線上'?`<span class="mu">【${esc(o.src)}】</span>`:''}<span class="oc-s">${ST[o.status]||esc(o.status)}</span></div>
+     <div class="oc-h"${cdOn?` onclick="cdShowOrder('${o.id}')" style="cursor:pointer" title="點一下：在客顯螢幕顯示這張訂單"`:''}><b>#${esc(o.no)}</b>${cdCur?'<span style="background:var(--ac);color:#000;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:800">🖥 客人螢幕顯示中</span>':''}<span class="oc-t">取餐 ${esc(o.time)}</span><span style="background:rgba(224,176,64,.18);border:1px solid var(--ac);color:var(--ac2);border-radius:6px;padding:1px 8px;font-weight:800">📦 共 ${itemCnt(o)} 項</span>${o.late?'<span class="mu" style="color:var(--bad)">【補單】</span>':''}${o.src&&o.src!=='線上'?`<span class="mu">【${esc(o.src)}】</span>`:''}<span class="oc-s">${ST[o.status]||esc(o.status)}</span></div>
      <div class="oc-b">
       <div>${esc(o.name)}　<a href="tel:${esc(o.phone)}">${esc(o.phone)}</a> <span class="cb" data-ph="${esc(o.phone||'')}"></span></div>
       ${anomalies(o).length?`<div style="color:#fff;background:var(--bad);border-radius:8px;padding:4px 10px;font-weight:700;font-size:13px;margin:3px 0">⚠ 金額異常，請核對：${esc(anomalies(o).join('；'))}</div>`:''}
@@ -2300,12 +2300,14 @@ function comboLines(x){
   if(!inc)return '';
   return `<div class="mu" style="margin:1px 0 5px 14px;line-height:1.5">└ 內含${x.qty>1?'（每份）':''}：${esc(inc)}</div>`;
 }
-function itemsBlock(o,withOpt){
+const itemCnt=o=>(o.items||[]).reduce((a,x)=>a+(+x.qty||0),0);   // 訂單共幾項（數量加總）
+function itemsBlock(o,withOpt,noCnt){
   const P=peopleOf(o);
   const line=x=>withOpt?`<div>${esc(x.name)} × ${x.qty}</div>${comboLines(x)}`:`${esc(x.name)} × ${x.qty}`;
   const join=withOpt?'':'<br>';
-  if(!P)return(o.items||[]).map(line).join(join);
-  return P.map(pp=>`<div class="pg"><b>👤 ${esc(pp.name)}</b>${withOpt?`<span class="mu">　${esc([pp.flavor,pp.spice,pp.salt].filter(Boolean).join(' / '))}${pp.note?'｜備註：'+esc(pp.note):''}</span>`:''}<br>${pp.items.map(line).join(join)}</div>`).join('');
+  const cnt=noCnt?'':(withOpt?`<div style="font-weight:800;color:var(--ac2);margin-top:4px">📦 共 ${itemCnt(o)} 項</div>`:`<br><b style="color:var(--ac2)">共 ${itemCnt(o)} 項</b>`);
+  if(!P)return(o.items||[]).map(line).join(join)+cnt;
+  return P.map(pp=>`<div class="pg"><b>👤 ${esc(pp.name)}</b><span class="mu">（${pp.items.reduce((a,x)=>a+(+x.qty||0),0)} 項）</span>${withOpt?`<span class="mu">　${esc([pp.flavor,pp.spice,pp.salt].filter(Boolean).join(' / '))}${pp.note?'｜備註：'+esc(pp.note):''}</span>`:''}<br>${pp.items.map(line).join(join)}</div>`).join('')+cnt;
 }
 const optCol=(o,k)=>o.people?o.people.map(p=>p.name+':'+(p[k]||'')).join('；'):(o[k]||'');
 
@@ -2771,13 +2773,13 @@ const prnPayTxt=o=>o.paid?('已付款（'+(o.pay||'')+'）'):('未付款（'+(o.
 function prnKitchenRows(o){
   const R=[],P=peopleOf(o);
   R.push({t:'廚房單',s:2,b:true,a:'c'},{t:'#'+o.no,s:3,b:true,a:'c'},{t:'取餐 '+(o.time||''),s:2,b:true,a:'c'});
-  R.push({t:((o.src&&o.src!=='線上')?o.src:'線上')+'　'+prnPayTxt(o)+(o.late?'　【補單】':''),s:1,a:'c'},{dash:1});
+  R.push({t:((o.src&&o.src!=='線上')?o.src:'線上')+'　'+prnPayTxt(o)+(o.late?'　【補單】':''),s:1,a:'c'},{t:'共 '+itemCnt(o)+' 項',s:2,b:true,a:'c'},{dash:1});
   const addItems=(items)=>items.forEach(x=>{
     R.push({t:x.name+'  ×'+x.qty,s:2,b:true});
     const inc=incPlain(x);if(inc)R.push({t:'　└ '+inc,s:1});
   });
   if(P){P.forEach(pp=>{
-    R.push({t:'【'+(pp.name||'')+'】'+[pp.flavor,pp.spice,pp.salt].filter(Boolean).join(' / '),s:1,b:true});
+    R.push({t:'【'+(pp.name||'')+'】（'+pp.items.reduce((a,x)=>a+(+x.qty||0),0)+' 項）'+[pp.flavor,pp.spice,pp.salt].filter(Boolean).join(' / '),s:1,b:true});
     if(pp.note)R.push({t:'備註：'+pp.note,s:1});
     addItems(pp.items);R.push({gap:6});
   })}else{
@@ -2787,7 +2789,7 @@ function prnKitchenRows(o){
     if(opt||g)R.push({gap:4},{t:[opt,g].filter(Boolean).join('　'),s:2,b:true});
     if(o.note)R.push({t:'備註：'+o.note,s:2,b:true});
   }
-  R.push({dash:1});
+  R.push({dash:1},{t:'★ 共 '+itemCnt(o)+' 項，裝袋請核對 ★',s:2,b:true,a:'c'},{dash:1});
   if(P){
     if((o.gear||[]).length)R.push({t:'配備：'+o.gear.join('、'),s:2,b:true});
     if(o.note)R.push({t:'備註：'+o.note,s:2,b:true});
@@ -2819,7 +2821,7 @@ function prnReceiptRows(o){
     if((o.gear||[]).length)R.push({t:'配備：'+o.gear.join('、'),s:2,b:true});
     if(o.note)R.push({t:'備註：'+o.note,s:2,b:true});
   }
-  R.push({dash:1},{l:'小計',r:'$'+(o.subtotal!=null?o.subtotal:sub),s:1});
+  R.push({dash:1},{l:'共 '+itemCnt(o)+' 項',r:'',s:1,b:true},{l:'小計',r:'$'+(o.subtotal!=null?o.subtotal:sub),s:1});
   const adj=(+o.extra||0)-(+o.discount||0);
   if(adj)R.push({l:adj>0?'加價':'折扣／折讓',r:(adj>0?'+':'-')+'$'+Math.abs(adj),s:1});
   R.push({l:'應付總額',r:'$'+o.total,s:2,b:true},{gap:4},{l:'付款方式',r:(o.pay||'')+(o.paid?'（已收）':'（未收）'),s:1});

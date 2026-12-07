@@ -34,18 +34,24 @@ main{flex:1;display:flex;min-height:0}
 #order{gap:0}
 .list{flex:1.4;display:flex;flex-direction:column;min-width:0;border-right:2px solid var(--ln)}
 .list h3{font-size:clamp(20px,2.2vw,28px);color:var(--ac);padding:18px 28px 10px}
-.items{flex:1;overflow:hidden;padding:0 28px 20px;display:flex;flex-direction:column;gap:10px}
-.it{display:flex;align-items:baseline;gap:14px;font-size:clamp(20px,2.4vw,32px);padding:10px 16px;background:rgba(59,37,18,.7);border:1px solid var(--ln);border-radius:12px}
+.items{--k:1;flex:1;overflow:hidden;padding:0 28px 20px;display:grid;grid-template-columns:1fr;align-content:start;gap:calc(10px*var(--k)) 14px;scroll-behavior:auto}
+.items.c2{grid-template-columns:1fr 1fr}
+.items>.grp,.items>.ext,.items>.more{grid-column:1/-1}
+.it{display:flex;align-items:baseline;gap:calc(14px*var(--k));font-size:calc(var(--k)*clamp(20px,2.4vw,32px));padding:calc(10px*var(--k)) calc(16px*var(--k));min-width:0;background:rgba(59,37,18,.7);border:1px solid var(--ln);border-radius:12px}
 .it .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .it .q{color:var(--mu);font-size:.85em}
 .it .p{color:var(--ac2);font-weight:800;font-variant-numeric:tabular-nums}
 .it.new{animation:flash .9s}
 @keyframes flash{from{background:rgba(224,176,64,.55)}}
-.grp{font-size:clamp(16px,1.8vw,22px);color:var(--ac);padding:6px 4px 0}
+.grp{font-size:calc(var(--k)*clamp(16px,1.8vw,22px));color:var(--ac);padding:6px 4px 0}
 .grp small{color:var(--mu);font-weight:400;margin-left:10px}
 .it{flex-wrap:wrap}
 .it .inc{flex-basis:100%;font-size:.62em;color:var(--mu);line-height:1.35}
-.ext{font-size:clamp(16px,1.8vw,22px);color:var(--mu);padding:4px 6px;line-height:1.5}
+.ext{font-size:calc(var(--k)*clamp(16px,1.8vw,22px));color:var(--mu);padding:2px 6px;line-height:1.4}
+.items.scroll{overflow:hidden}
+.sc-tip{position:absolute;right:20px;bottom:8px;font-size:14px;color:var(--mu);background:rgba(0,0,0,.6);border-radius:8px;padding:2px 10px;display:none}
+.list{position:relative}
+.list.scroll .sc-tip{display:block}
 .ext b{color:var(--ac2)}
 .ono{font-size:clamp(54px,8vw,110px);font-weight:900;color:var(--ac2);line-height:1}
 .who{font-size:clamp(22px,2.6vw,34px);color:var(--tx);font-weight:700}
@@ -86,7 +92,7 @@ main{flex:1;display:flex;min-height:0}
    <p id="idleMsg">請稍候，店員將為您點餐</p>
   </section>
   <section class="view" id="order">
-   <div class="list"><h3 id="lTitle">您的餐點</h3><div class="items" id="items"></div></div>
+   <div class="list" id="list"><h3 id="lTitle">您的餐點</h3><div class="items" id="items"></div><div class="sc-tip">▼ 品項較多，自動捲動中</div></div>
    <div class="side" id="side"></div>
   </section>
   <section class="view" id="thanks">
@@ -129,17 +135,26 @@ function itemsHtml(items){
   prevKeys=keys;
   return h||'<div class="more" style="margin-top:30px">尚未點餐</div>';
 }
-function fitItems(){                                   // 放不下就收起最後幾項，顯示「還有 N 項」
-  const box=$('items');let hidden=0;
-  while(box.scrollHeight>box.clientHeight+2){
-    const its=[...box.querySelectorAll('.it,.grp')].filter(e=>!e.dataset.cut);
-    const last=its[its.length-1];if(!last||its.length<=3)break;
-    if(last.classList.contains('it'))hidden++;
-    last.remove();
-    let m=box.querySelector('.more');if(!m){m=document.createElement('div');m.className='more';box.appendChild(m)}
-    m.textContent='⋯ 還有 '+hidden+' 項';
-  }
+let scTimer=null;
+function fitItems(){                                   // 讓全部品項都看得到：先縮小字體，再改兩欄，真的放不下才自動捲動
+  const box=$('items'),list=$('list');
+  clearInterval(scTimer);scTimer=null;list.classList.remove('scroll');box.scrollTop=0;
+  const fits=()=>box.scrollHeight<=box.clientHeight+2;
+  const tryK=(c2,lo)=>{box.classList.toggle('c2',c2);for(let k=1;k>=lo-0.001;k-=0.05){box.style.setProperty('--k',k.toFixed(2));if(fits())return true}return false};
+  if(tryK(false,0.75))return;                          // 一欄：字縮到 75%
+  const many=box.querySelectorAll('.it').length>=6;
+  if(many&&tryK(true,0.6))return;                     // 兩欄：字縮到 60%
+  if(!many&&tryK(false,0.6))return;
+  list.classList.add('scroll');                         // 品項非常多：維持最小字（兩欄）                         // 還是放不下：自動來回慢慢捲動
+  let dir=1,wait=60;
+  scTimer=setInterval(()=>{
+    if(wait>0){wait--;return}
+    box.scrollTop+=dir;
+    if(dir>0&&box.scrollTop+box.clientHeight>=box.scrollHeight-1){dir=-1;wait=60}
+    else if(dir<0&&box.scrollTop<=0){dir=1;wait=60}
+  },40);
 }
+addEventListener('resize',()=>{if($('order').classList.contains('on'))fitItems()});
 function render(st){
   setBar(st.bar);
   if(st.mode==='idle'){show('idle');$('idleMsg').textContent=st.closed?'目前休息中，謝謝您的光臨':'請稍候，店員將為您點餐';prevKeys=new Set();return}
@@ -154,7 +169,7 @@ function render(st){
   fitItems();
   const n=(st.items||[]).reduce((a,x)=>a+x.qty,0);
   if(st.mode==='cart'){
-    $('lTitle').textContent='您的餐點';
+    $('lTitle').textContent=`您的餐點・共 ${n} 項`;
     $('side').innerHTML=`<div class="lab">共 ${n} 項・目前金額</div><div class="big">${money(st.total)}</div>`;
   }else if(st.mode==='order'){   // 訂單管理按「給客人看」：個資只有姓名、電話末三碼
     $('lTitle').textContent=`訂單內容・共 ${n} 項`;
@@ -170,7 +185,7 @@ function render(st){
     if(st.lp)h+=`<div class="lab" style="font-size:clamp(16px,1.8vw,22px)">${esc(st.lp)}</div>`;
     $('side').innerHTML=h;
   }else{   // pay
-    $('lTitle').textContent=(st.no?'訂單 #'+st.no:'您的餐點')+(st.name?'　'+st.name:'')+(st.ph3?'（末三碼 '+st.ph3+'）':'');
+    $('lTitle').textContent=(st.no?'訂單 #'+st.no:'您的餐點')+(st.name?'　'+st.name:'')+(st.ph3?'（末三碼 '+st.ph3+'）':'')+`・共 ${n} 項`;
     let h=`<div class="lab">應付金額</div><div class="big">${money(st.total)}</div>`;
     if(st.discount>0)h+=`<div class="row"><span>已折扣</span><b>−${money(st.discount)}</b></div>`;
     h+=`<div class="pm">${esc(st.pay||'')}</div>`;
