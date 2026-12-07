@@ -3112,14 +3112,29 @@ async function lpRefundUI(id){
   }
   toast('✅ 已退款 $'+mainPaid(o)+(exSum(o)?`，加點的 $${exSum(o)} 請另外退還`:''));
 }
-function lpReturn(){
+async function lpReturn(){
   let q;try{q=new URLSearchParams(location.search)}catch(e){return}
+  if(q.get('lpc')){                                    // 剛付完 LINE Pay 回來：在背景向系統確認付款
+    const id=q.get('o')||'',txn=q.get('transactionId')||'';
+    try{history.replaceState(null,'',location.pathname+(isAdmin&&!/admin\.html$/.test(location.pathname)?'?mode=admin':''))}catch(e){}
+    $('mBox').className='m-box';$('mBox').innerHTML='<div class="rc-done"><div class="ok">💳</div><h3>正在確認付款…</h3><div class="modal-tip">請稍候幾秒，不要關閉這個頁面。</div></div>';$('modal').classList.add('open');
+    let r=null;
+    for(let n=0;n<3&&!(r&&r.ok);n++){
+      try{const res=await fetch(LINE_HOOK,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({type:'lpConfirm',id,transactionId:txn})});r=await res.json()}catch(e){r=null}
+      if(!(r&&r.ok))await new Promise(z=>setTimeout(z,2000*(n+1)));
+    }
+    closeModal();
+    if(!(r&&r.ok))r={state:'fail',code:'busy'};      // 連不上：系統每分鐘會自動補確認，不會漏
+    return lpShowResult(r.state,r.code||'');
+  }
   const st=q.get('lp');if(!st)return;
   try{history.replaceState(null,'',location.pathname+(isAdmin&&!/admin\.html$/.test(location.pathname)?'?mode=admin':''))}catch(e){}
+  lpShowResult(st,q.get('c')||'');
+}
+function lpShowResult(st,c){
   if(st==='ok'){toast(isAdmin?'✅ LINE Pay 付款成功':'✅ LINE Pay 付款成功，店家已收到訂單',isAdmin?null:openTrack);if(!isAdmin)setTimeout(openTrack,300)}
   else if(st==='cancel'){toast(isAdmin?'已取消付款，訂單還在，可在訂單管理重新開啟付款':'訂單已成功下單 ✅ 尚未付款：可到「我的訂單」重試線上支付，或現場掃碼支付',isAdmin?null:openTrack);if(!isAdmin)setTimeout(openTrack,300)}
   else{
-    const c=q.get('c')||'';
     const msg=(c==='busy'||c==='err')?'系統正在確認您的付款，請稍等 1～2 分鐘後到「📋 我的訂單」查看。若顯示已付款就不用再付；已扣款但沒成功會自動退回'
       :c==='switched'?'這張訂單已改成現場掃碼支付，這次線上付款不會成立（若已扣款會自動退回）'
       :c==='expired'?'這張訂單已取消，這次付款不會成立（若已扣款會自動退回）'
