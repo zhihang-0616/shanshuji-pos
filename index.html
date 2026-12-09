@@ -2127,7 +2127,7 @@ function openAdminPanel(){
     <button class="opt-btn" onclick="openHistory()">🗂 歷史訂單與匯出</button>
     <button class="opt-btn" onclick="openMenuFolder()">📂 菜單與成本</button>
     <button class="opt-btn" onclick="openDayReport()">💵 日報表</button>
-    <button class="opt-btn" onclick="openMonthReport()">📅 月報表與彙整匯出</button>
+    <button class="opt-btn" onclick="openMonthReport()">📅 月度損益報告</button>
     <button class="opt-btn" onclick="openNoticeSettings()">📢 公告與跑馬燈</button>
     <button class="opt-btn" onclick="openCdSettings()">🖥 客顯螢幕（第二螢幕）</button>
     <button class="opt-btn" onclick="openPrnSettings()">🖨 出單設定（出單機、錢櫃）</button>
@@ -3213,25 +3213,28 @@ function monthAgg(figs){
   });
   return t;
 }
-/* ===== 月報表：直接看「本月結論」（每日明細收在最下面，要看再展開） =====
-   手動項目（外送平台收入、電費等固定支出、盈餘分配）存在 shopMeta/monthly/年月、shopMeta/split */
+/* ===== 月度損益報告：先輸入四個外送平台的本月淨利，才產生報告（每日營運明細收在最下面） =====
+   外送平台淨利 plat、其他收入 inc、固定支出 exp 存在 shopMeta/monthly/年月；盈餘分配存在 shopMeta/split */
 let MR={ym:''};
 const shiftMonth=(ym,n)=>{const d=new Date(+ym.slice(0,4),+ym.slice(4,6)-1+n,1);return d.getFullYear()+p2(d.getMonth()+1)};
-const MR_INC_DEF=['熊貓-去中心','熊貓-厝邊','Uber-去中心','Uber-厝邊'],MR_EXP_DEF=['電費'];
+const MR_PLAT=[['pc','熊貓-去中心'],['pw','熊貓-厝邊溫食'],['uc','Uber-去中心'],['uw','Uber-厝邊溫食']],MR_EXP_DEF=['電費'];
+const platDone=p=>!!p&&MR_PLAT.every(([k])=>p[k]!==''&&p[k]!=null&&!isNaN(+p[k]));
+const platSum=p=>MR_PLAT.reduce((a,[k])=>a+(+((p||{})[k])||0),0);
 async function openMonthReport(ym){
   if(!isManager())return;
-  MR={ym:ym||today8().slice(0,6),raw:null,showDays:false};viewingOrders=viewingStats=viewingTrack=false;
+  MR={ym:ym||today8().slice(0,6),raw:null,showDays:false,editing:false,tried:false};viewingOrders=viewingStats=viewingTrack=false;
   $('mBox').className='m-box xl';$('modal').classList.add('open');
   await renderMonthReport();
 }
-function gotoMonth(ym){if(/^\d{6}$/.test(ym)){MR.ym=ym;MR.raw=null;MR.showDays=false;renderMonthReport()}}
+function gotoMonth(ym){if(/^\d{6}$/.test(ym)){MR.ym=ym;MR.raw=null;MR.showDays=false;MR.editing=false;MR.tried=false;renderMonthReport()}}
 const mrRows=x=>(Array.isArray(x)?x:Object.values(x||{})).filter(r=>r&&String(r.k||'').trim()).map(r=>({k:String(r.k).trim(),v:+r.v||0}));
 function mrManual(monthly,ym){                     // 這個月有存過就用；沒有就沿用最近一次的項目名稱（金額空白）
-  if(monthly[ym])return{inc:mrRows(monthly[ym].inc),exp:mrRows(monthly[ym].exp),saved:true};
+  const m=monthly[ym];
+  if(m)return{plat:{...(m.plat||{})},inc:mrRows(m.inc),exp:mrRows(m.exp),saved:platDone(m.plat)};
   const prev=Object.keys(monthly).filter(k=>k<ym).sort().pop();
   const keep=a=>mrRows(a).map(r=>({k:r.k,v:0}));
-  if(prev)return{inc:keep(monthly[prev].inc),exp:keep(monthly[prev].exp),saved:false};
-  return{inc:MR_INC_DEF.map(k=>({k,v:0})),exp:MR_EXP_DEF.map(k=>({k,v:0})),saved:false};
+  if(prev)return{plat:{},inc:keep(monthly[prev].inc),exp:keep(monthly[prev].exp),saved:false};
+  return{plat:{},inc:[],exp:MR_EXP_DEF.map(k=>({k,v:0})),saved:false};
 }
 function mrModel(ym,orders,cbAll,catalog,man,split){
   const figs=figsFrom(orders,cbAll,d=>d.startsWith(ym)),t=monthAgg(figs),S=summarize(orders);
@@ -3244,7 +3247,7 @@ function mrModel(ym,orders,cbAll,catalog,man,split){
       vend[nm]=(vend[nm]||0)+amt;planSum+=amt;
     }else{const k=expLabel(e.type);other[k]=(other[k]||0)+amt}
   }));
-  const incSum=man.inc.reduce((a,r)=>a+r.v,0),fixSum=man.exp.reduce((a,r)=>a+r.v,0);
+  const plat=platSum(man.plat),incSum=plat+man.inc.reduce((a,r)=>a+r.v,0),fixSum=man.exp.reduce((a,r)=>a+r.v,0);
   const income=t.revenue+incSum,cost=t.expense+fixSum+t.fee,profit=income-cost;
   // 星期、時段、最好最差的一天
   const wk=[0,0,0,0,0,0,0].map(()=>({s:0,n:0})),hr={};
@@ -3252,7 +3255,7 @@ function mrModel(ym,orders,cbAll,catalog,man,split){
   S.ok.forEach(o=>{const h=new Date(o.createdAt).getHours();hr[h]=(hr[h]||0)+1});
   const open=figs.filter(f=>f.sales.count>0).sort((a,b)=>b.sales.revenue-a.sales.revenue);
   return{ym,figs,t,S,vend:Object.entries(vend).sort((a,b)=>b[1]-a[1]),other:Object.entries(other).sort((a,b)=>b[1]-a[1]),planSum,
-    otherSum:t.expense-planSum,man,incSum,fixSum,income,cost,profit,split,
+    otherSum:t.expense-planSum,man,plat,incSum,fixSum,income,cost,profit,split,
     top:Object.entries(S.items).sort((a,b)=>b[1].s-a[1].s).slice(0,10),
     wk:wk.map((w,i)=>({i,avg:w.n?w.s/w.n:0,n:w.n})),
     hours:Object.entries(hr).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([h,n])=>({h:+h,n})),
@@ -3275,108 +3278,125 @@ async function renderMonthReport(){
       MR.raw={orders:Object.values(os.val()||{}),prev:Object.values(ps.val()||{}),cb:cb.val()||{},cat:cat.val()||{},monthly};
       MR.man=mrManual(monthly,ym);MR.split=mrRows((sp.val()||{}).people).map(r=>({k:r.k,v:r.v}));
       MR.prevMan=mrManual(monthly,pm);
-    }catch(e){$('mBox').innerHTML=`<div class="oh"><h3>📅 月報表</h3><button onclick="openAdminPanel()">返回</button></div><div style="color:var(--bad);padding:20px">讀取失敗：${esc(e.code||e.message)}</div>`;return}
+    }catch(e){$('mBox').innerHTML=`<div class="oh"><h3>📅 月度損益報告</h3><button onclick="openAdminPanel()">返回</button></div><div style="color:var(--bad);padding:20px">讀取失敗：${esc(e.code||e.message)}</div>`;return}
   }
   const R=MR.raw,M=mrModel(ym,R.orders,R.cb,R.cat,MR.man,MR.split);
-  const P=mrModel(shiftMonth(ym,-1),R.prev,R.cb,R.cat,MR.prevMan.saved?MR.prevMan:{inc:[],exp:[]},[]);
+  const P=mrModel(shiftMonth(ym,-1),R.prev,R.cb,R.cat,MR.prevMan.saved?MR.prevMan:{plat:{},inc:[],exp:[]},[]);
   MR.model=M;
   const t=M.t,L=(k,v,st)=>`<div class="fm-line"><span>${k}</span><span${st?` style="${st}"`:''}>${v}</span></div>`;
+  const ymTxt=`${ym.slice(0,4)}年${+ym.slice(4,6)}月`;
+  const nav=`<div class="oh"><h3>📅 月度損益報告　${ymTxt}</h3><button onclick="openAdminPanel()">返回</button></div>
+   <div class="fm-row"><button class="rb" onclick="gotoMonth('${shiftMonth(ym,-1)}')">◀ 上個月</button><input type="month" value="${ym.slice(0,4)}-${ym.slice(4,6)}" onchange="gotoMonth(this.value.replace('-',''))"><button class="rb" onclick="gotoMonth('${shiftMonth(ym,1)}')">下個月 ▶</button></div>`;
+  const listRows=kind=>MR.man[kind].map((r,i)=>`<div class="fm-row" style="gap:6px"><input lang="zh-TW" value="${esc(r.k)}" placeholder="項目名稱" style="flex:1.4" onchange="mrSet('${kind}',${i},'k',this.value)"><input type="number" inputmode="numeric" value="${r.v||''}" placeholder="金額" style="flex:1" onchange="mrSet('${kind}',${i},'v',this.value)"><button class="rb del" onclick="mrDel('${kind}',${i})">✕</button></div>`).join('')+`<button class="chip sm" onclick="mrAdd('${kind}')">＋ 新增一項</button>`;
+  const splitRows=MR.split.map((r,i)=>`<div class="fm-row" style="gap:6px"><input lang="zh-TW" value="${esc(r.k)}" placeholder="姓名" style="flex:1.4" onchange="mrSet('split',${i},'k',this.value)"><input type="number" inputmode="decimal" value="${r.v||''}" placeholder="比例" style="flex:1" onchange="mrSet('split',${i},'v',this.value)"><span style="align-self:center">%</span><button class="rb del" onclick="mrDel('split',${i})">✕</button></div>`).join('')+`<button class="chip sm" onclick="mrAdd('split')">＋ 新增分配對象</button>`;
+  const platForm=`<div class="fm-sec"><div class="fm-title">🛵 外送平台本月淨利（必填）</div>
+    <div class="modal-tip" style="text-align:left">請輸入各外送平台<b>本月實際撥款的淨利</b>（已扣除平台抽成）。沒有營業的平台請填 <b>0</b>。四個欄位都填寫後，才會產生月度損益報告與匯出檔案。</div>
+    ${MR_PLAT.map(([k,nm])=>{const v=(MR.man.plat||{})[k];const miss=MR.tried&&(v===''||v==null);return`<div class="fm-row${miss?' err':''}"><b style="width:auto;min-width:150px">${nm}　本月淨利</b><input id="mrp_${k}" type="number" inputmode="numeric" value="${v===''||v==null?'':esc(v)}" placeholder="請輸入金額" oninput="MR.man.plat['${k}']=this.value"></div>`}).join('')}
+   </div>`;
+  const optForm=`<div class="fm-sec"><div class="fm-title">🧾 固定支出（選填）</div><div class="mu" style="text-align:left;margin-bottom:4px">例如：電費、房租、瓦斯、水費。下個月會自動帶入同樣的項目名稱。</div>${listRows('exp')}</div>
+   <div class="fm-sec"><div class="fm-title">➕ 其他收入（選填）</div><div class="mu" style="text-align:left;margin-bottom:4px">外送平台以外的收入，例如：團購、外燴。</div>${listRows('inc')}</div>
+   <div class="fm-sec"><div class="fm-title">👥 盈餘分配（選填）</div><div class="mu" style="text-align:left;margin-bottom:4px">設定一次，每個月都會沿用。留空就不分配。</div>${splitRows}</div>`;
+  const y=$('mBox').scrollTop;
+  if(!M.man.saved||MR.editing){                    // 步驟一：先輸入外送平台淨利
+    $('mBox').innerHTML=nav+`<div class="modal-tip" style="text-align:left;border-left-color:var(--ac)">${MR.editing?'修改後按下方按鈕，會重新產生報告。':`<b>步驟 1／2</b>　系統已自動計算本月店內營收 <b>${money(t.revenue)}</b>（${t.count} 單、${t.days} 天）與食材進貨 <b>${money(M.planSum)}</b>。請輸入外送平台淨利，即可產生 ${ymTxt} 的月度損益報告。`}</div>`
+      +platForm+optForm+`<div class="m-btns">${MR.editing?'<button class="btn-cancel" onclick="MR.editing=false;MR.tried=false;MR.man=mrManual(MR.raw.monthly,MR.ym);renderMonthReport()">取消</button>':''}<button class="btn-confirm" onclick="mrSave()">📊 ${MR.editing?'儲存並更新報告':'產生月度損益報告'}</button></div>`;
+    $('mBox').scrollTop=MR.tried?$('mBox').scrollTop:y;return;
+  }
   const card=(k,v,sub,col)=>`<div style="flex:1;min-width:150px;background:rgba(0,0,0,.25);border:1px solid var(--ln);border-radius:12px;padding:12px 14px"><div style="color:var(--mu);font-size:13px">${k}</div><div style="font-size:26px;font-weight:900;color:${col||'var(--ac2)'}">${v}</div><div style="font-size:12.5px;color:var(--mu)">${sub||''}</div></div>`;
   const WK='日一二三四五六',wkOpen=M.wk.filter(w=>w.n),bw=wkOpen.slice().sort((a,b)=>b.avg-a.avg);
   const splitHtml=M.split.length?M.split.map(r=>L(`　${esc(r.k)}（${r.v}%）`,money(M.profit*r.v/100),'font-weight:800')).join(''):'';
   const concl=[];
-  if(t.days)concl.push(`營業 <b>${t.days}</b> 天，平均一天 <b>${money(t.revenue/t.days)}</b>，平均每張單 <b>${money(M.avgTicket)}</b>。`);
-  if(P.t.revenue)concl.push(`店內營收比上個月${M.t.revenue>=P.t.revenue?'<b style="color:var(--ok)">增加</b>':'<b style="color:var(--bad)">減少</b>'} ${money(Math.abs(M.t.revenue-P.t.revenue))}（${pct(Math.abs(M.t.revenue-P.t.revenue),P.t.revenue)}）。`);
-  if(M.income)concl.push(`食材進貨占總收入 <b>${pct(M.planSum,M.income)}</b>${M.vend[0]?`，花最多的是「${esc(M.vend[0][0])}」${money(M.vend[0][1])}`:''}。`);
-  if(M.top[0])concl.push(`最熱賣：<b>${esc(M.top[0][0])}</b>（${M.top[0][1].q} 份，${money(M.top[0][1].s)}）。`);
-  if(bw.length>1)concl.push(`生意最好的是<b>星期${WK[bw[0].i]}</b>（平均 ${money(bw[0].avg)}），最差是星期${WK[bw[bw.length-1].i]}（平均 ${money(bw[bw.length-1].avg)}）。`);
-  if(M.hours.length)concl.push(`最忙的時段：${M.hours.map(h=>`<b>${p2(h.h)}:00–${p2(h.h+1)}:00</b>`).join('、')}。`);
-  if(t.unpaid)concl.push(`<span style="color:var(--bad)">⚠ 還有未收款 ${money(t.unpaid)}，請確認。</span>`);
-  if(t.diffDays&&Math.abs(t.diff)>=0.5)concl.push(`<span style="color:var(--bad)">⚠ 收店現金累計${t.diff>0?'多':'短'} ${money(Math.abs(t.diff))}（${t.diffDays} 天有盤點）。</span>`);
-  if(!M.man.saved&&!M.incSum&&!M.fixSum)concl.push('<span style="color:var(--ac2)">ℹ 外送平台收入、電費等還沒填，填好後淨利才完整（在最下面「本月手動項目」）。</span>');
-  const manRows=kind=>MR.man[kind].map((r,i)=>`<div class="fm-row" style="gap:6px"><input lang="zh-TW" value="${esc(r.k)}" placeholder="項目名稱" style="flex:1.4" onchange="mrSet('${kind}',${i},'k',this.value)"><input type="number" inputmode="numeric" value="${r.v||''}" placeholder="金額" style="flex:1" onchange="mrSet('${kind}',${i},'v',this.value)"><button class="rb del" onclick="mrDel('${kind}',${i})">✕</button></div>`).join('')+`<button class="chip sm" onclick="mrAdd('${kind}')">＋ 新增一項</button>`;
-  const splitRows=MR.split.map((r,i)=>`<div class="fm-row" style="gap:6px"><input lang="zh-TW" value="${esc(r.k)}" placeholder="名字" style="flex:1.4" onchange="mrSet('split',${i},'k',this.value)"><input type="number" inputmode="decimal" value="${r.v||''}" placeholder="%" style="flex:1" onchange="mrSet('split',${i},'v',this.value)"><span style="align-self:center">%</span><button class="rb del" onclick="mrDel('split',${i})">✕</button></div>`).join('')+`<button class="chip sm" onclick="mrAdd('split')">＋ 新增一位</button>`;
-  const rows=M.figs.map(f=>`<tr><td>${dayPlain(f.day).slice(5)}（${dayWeek(f.day).slice(1)}）</td><td>${f.sales.count}</td><td>${money(f.sales.revenue)}</td><td>${money(f.sales.cash)}</td><td>${money(f.sales.transfer)}</td><td>${money(f.sales.linepay)}</td><td>${money(f.sales.allpay)}</td><td>${money(f.fee)}</td><td><b>${money(f.net)}</b></td><td>${money(f.c.expense)}</td><td>${f.c.hasOpen&&f.c.hasClose?(Math.abs(f.c.diff)<0.5?'相符':(f.c.diff>0?'多 ':'短 ')+Math.round(Math.abs(f.c.diff))):'—'}</td><td><button class="rb" onclick="openDayReport('${f.day}')">看日報</button></td></tr>`).join('');
-  const y=$('mBox').scrollTop;
-  $('mBox').innerHTML=`<div class="oh"><h3>📅 月報表　${ym.slice(0,4)}年${+ym.slice(4,6)}月</h3><button onclick="openAdminPanel()">返回</button></div>
-   <div class="fm-row"><button class="rb" onclick="gotoMonth('${shiftMonth(ym,-1)}')">◀ 上個月</button><input type="month" value="${ym.slice(0,4)}-${ym.slice(4,6)}" onchange="gotoMonth(this.value.replace('-',''))"><button class="rb" onclick="gotoMonth('${shiftMonth(ym,1)}')">下個月 ▶</button></div>
+  if(t.days)concl.push(`店內營業 <b>${t.days}</b> 天，日均營收 <b>${money(t.revenue/t.days)}</b>，平均客單價 <b>${money(M.avgTicket)}</b>。`);
+  if(M.income)concl.push(`外送平台淨利 <b>${money(M.plat)}</b>，占營業總收入 <b>${pct(M.plat,M.income)}</b>。`);
+  if(P.income&&MR.prevMan.saved)concl.push(`營業總收入較上月${M.income>=P.income?'<b style="color:var(--ok)">成長</b>':'<b style="color:var(--bad)">衰退</b>'} ${money(Math.abs(M.income-P.income))}（${pct(Math.abs(M.income-P.income),P.income)}）；本月淨利較上月${M.profit>=P.profit?'<b style="color:var(--ok)">成長</b>':'<b style="color:var(--bad)">衰退</b>'} ${money(Math.abs(M.profit-P.profit))}。`);
+  else if(P.t.revenue)concl.push(`店內營收較上月${t.revenue>=P.t.revenue?'<b style="color:var(--ok)">成長</b>':'<b style="color:var(--bad)">衰退</b>'} ${money(Math.abs(t.revenue-P.t.revenue))}（${pct(Math.abs(t.revenue-P.t.revenue),P.t.revenue)}）。`);
+  if(M.income)concl.push(`食材成本率 <b>${pct(M.planSum,M.income)}</b>${M.vend[0]?`，最大進貨廠商為「${esc(M.vend[0][0])}」${money(M.vend[0][1])}`:''}。`);
+  if(M.top[0])concl.push(`熱銷冠軍：<b>${esc(M.top[0][0])}</b>（${M.top[0][1].q} 份，${money(M.top[0][1].s)}）。`);
+  if(bw.length>1)concl.push(`營收最佳為<b>星期${WK[bw[0].i]}</b>（日均 ${money(bw[0].avg)}），最低為星期${WK[bw[bw.length-1].i]}（日均 ${money(bw[bw.length-1].avg)}）。`);
+  if(M.hours.length)concl.push(`尖峰時段：${M.hours.map(h=>`<b>${p2(h.h)}:00–${p2(h.h+1)}:00</b>`).join('、')}。`);
+  if(t.unpaid)concl.push(`<span style="color:var(--bad)">⚠ 尚有未收款 ${money(t.unpaid)}，請確認。</span>`);
+  if(t.diffDays&&Math.abs(t.diff)>=0.5)concl.push(`<span style="color:var(--bad)">⚠ 現金盤點累計${t.diff>0?'溢收':'短少'} ${money(Math.abs(t.diff))}（${t.diffDays} 天有盤點）。</span>`);
+  const rows=M.figs.map(f=>`<tr><td>${dayPlain(f.day).slice(5)}（${dayWeek(f.day).slice(1)}）</td><td>${f.sales.count}</td><td>${money(f.sales.revenue)}</td><td>${money(f.sales.cash)}</td><td>${money(f.sales.transfer)}</td><td>${money(f.sales.linepay)}</td><td>${money(f.sales.allpay)}</td><td>${money(f.fee)}</td><td><b>${money(f.net)}</b></td><td>${money(f.c.expense)}</td><td>${f.c.hasOpen&&f.c.hasClose?(Math.abs(f.c.diff)<0.5?'相符':(f.c.diff>0?'溢收 ':'短少 ')+Math.round(Math.abs(f.c.diff))):'—'}</td><td><button class="rb" onclick="openDayReport('${f.day}')">日報表</button></td></tr>`).join('');
+  $('mBox').innerHTML=nav+`
    <div style="display:flex;flex-wrap:wrap;gap:10px;margin:4px 0 10px">
-    ${card('總收入',money(M.income),`店內 ${money(t.revenue)}${M.incSum?'＋其他 '+money(M.incSum):''}　${chg(M.income,P.income)}`)}
-    ${card('總支出',money(M.cost),`食材 ${money(M.planSum)}・其他 ${money(M.otherSum+M.fixSum+t.fee)}`)}
-    ${card('淨利',money(M.profit),`淨利率 ${pct(M.profit,M.income)}　${chg(M.profit,P.profit)}`,M.profit>=0?'var(--ok)':'var(--bad)')}
+    ${card('營業總收入',money(M.income),`店內 ${money(t.revenue)}＋外送 ${money(M.plat)}${M.incSum-M.plat?'＋其他 '+money(M.incSum-M.plat):''}　${MR.prevMan.saved?chg(M.income,P.income):''}`)}
+    ${card('營業總成本',money(M.cost),`食材 ${money(M.planSum)}・費用 ${money(M.otherSum+M.fixSum+t.fee)}`)}
+    ${card('本月淨利',money(M.profit),`淨利率 ${pct(M.profit,M.income)}　${MR.prevMan.saved?chg(M.profit,P.profit):''}`,M.profit>=0?'var(--ok)':'var(--bad)')}
    </div>
-   <div class="fm-sec"><div class="fm-title">📝 本月重點</div><div style="text-align:left;line-height:1.9;font-size:14.5px">${concl.map(c=>'・'+c).join('<br>')||'這個月還沒有資料'}</div>${splitHtml?`<div class="fm-title" style="margin-top:8px">盈餘分配</div>${splitHtml}`:''}</div>
-   <div class="fm-sec"><div class="fm-title">💰 收入</div>
-    ${L(`店內營收（${t.count} 單，${t.days} 天）`,money(t.revenue),'font-weight:800')}
+   <div class="fm-sec"><div class="fm-title">📝 經營摘要</div><div style="text-align:left;line-height:1.9;font-size:14.5px">${concl.map(c=>'・'+c).join('<br>')||'本月尚無資料'}</div>${splitHtml?`<div class="fm-title" style="margin-top:8px">盈餘分配</div>${splitHtml}`:''}</div>
+   <div class="fm-sec"><div class="fm-title">💰 收入明細</div>
+    ${L(`店內營收（${t.count} 單、${t.days} 天）`,money(t.revenue),'font-weight:800')}
     ${L('　現金',money(t.cash))}${L('　轉帳',money(t.transfer))}${L('　Linepay',money(t.linepay))}${L('　全支付',money(t.allpay))}
+    ${L('外送平台淨利',money(M.plat),'font-weight:800')}
+    ${MR_PLAT.map(([k,nm])=>L('　'+nm,money(+M.man.plat[k]||0))).join('')}
     ${M.man.inc.filter(r=>r.v).map(r=>L(esc(r.k),money(r.v),'font-weight:800')).join('')}
-    <div class="fm-total"><span>收入合計</span><b>${money(M.income)}</b></div></div>
-   <div class="fm-sec"><div class="fm-title">🛒 支出</div>
-    ${M.vend.length?`<div class="mu" style="text-align:left;font-size:12.5px">食材進貨（採購清單，依廠商）</div>${M.vend.map(([k,v])=>L('　'+esc(k),`${money(v)}<small style="color:var(--mu)">　占總收入 ${pct(v,M.income)}</small>`)).join('')}`:''}
-    ${L('食材進貨小計',money(M.planSum),'font-weight:800')}
-    ${M.other.map(([k,v])=>L(esc(k)+'（收銀台登記）',money(v))).join('')}
+    <div class="fm-total"><span>營業總收入</span><b>${money(M.income)}</b></div></div>
+   <div class="fm-sec"><div class="fm-title">🛒 成本與費用明細</div>
+    ${M.vend.length?`<div class="mu" style="text-align:left;font-size:12.5px">食材進貨（依廠商，取自採購清單）</div>${M.vend.map(([k,v])=>L('　'+esc(k),`${money(v)}<small style="color:var(--mu)">　占營收 ${pct(v,M.income)}</small>`)).join('')}`:''}
+    ${L('食材成本小計',money(M.planSum),'font-weight:800')}
+    ${M.other.map(([k,v])=>L(esc(k),money(v))).join('')}
     ${M.man.exp.filter(r=>r.v).map(r=>L(esc(r.k),money(r.v))).join('')}
-    ${L(`手續費（Linepay ${rateTxt('Linepay')}、全支付 ${rateTxt('全支付')}）`,money(t.fee))}
-    <div class="fm-total"><span>支出合計</span><b>${money(M.cost)}</b></div>
-    <div class="fm-total" style="border:0"><span>淨利</span><b style="color:${M.profit>=0?'var(--ok)':'var(--bad)'}">${money(M.profit)}</b></div></div>
-   <div class="fm-sec"><div class="fm-title">🔥 熱銷 Top ${M.top.length}</div>
-    ${M.top.length?`<div class="tbw"><table style="min-width:0"><thead><tr><th>#</th><th>品項</th><th>份數</th><th>金額</th><th>占營收</th></tr></thead><tbody>${M.top.map(([k,v],i)=>`<tr><td>${i+1}</td><td>${esc(k)}</td><td>${v.q}</td><td>${money(v.s)}</td><td>${pct(v.s,t.revenue)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="mu">沒有資料</div>'}</div>
-   <div class="fm-sec"><div class="fm-title">📆 星期幾生意比較（平均一天）</div>
-    ${wkOpen.length?[1,2,3,4,5,6,0].filter(i=>M.wk[i].n).map(i=>{const w=M.wk[i],mx=bw[0].avg||1;return`<div class="fm-line"><span style="width:70px">星期${WK[i]}</span><span style="flex:1;margin:0 10px;align-self:center;background:rgba(0,0,0,.3);border-radius:6px;height:12px"><span style="display:block;height:12px;border-radius:6px;background:var(--ac);width:${Math.round(w.avg/mx*100)}%"></span></span><span>${money(w.avg)}<small style="color:var(--mu)">（${w.n} 天）</small></span></div>`}).join(''):'<div class="mu">沒有資料</div>'}
-    ${M.best?L('最好的一天',`${dayPlain(M.best.day).slice(5)}（${dayWeek(M.best.day).slice(1)}）${money(M.best.sales.revenue)}`):''}${M.worst?L('最差的一天',`${dayPlain(M.worst.day).slice(5)}（${dayWeek(M.worst.day).slice(1)}）${money(M.worst.sales.revenue)}`):''}
+    ${L(`金流手續費（Linepay ${rateTxt('Linepay')}、全支付 ${rateTxt('全支付')}）`,money(t.fee))}
+    <div class="fm-total"><span>營業總成本</span><b>${money(M.cost)}</b></div>
+    <div class="fm-total" style="border:0"><span>本月淨利</span><b style="color:${M.profit>=0?'var(--ok)':'var(--bad)'}">${money(M.profit)}</b></div></div>
+   <div class="fm-sec"><div class="fm-title">🔥 熱銷品項排行（店內）</div>
+    ${M.top.length?`<div class="tbw"><table style="min-width:0"><thead><tr><th>名次</th><th>品項</th><th>份數</th><th>銷售額</th><th>占店內營收</th></tr></thead><tbody>${M.top.map(([k,v],i)=>`<tr><td>${i+1}</td><td>${esc(k)}</td><td>${v.q}</td><td>${money(v.s)}</td><td>${pct(v.s,t.revenue)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="mu">本月尚無資料</div>'}</div>
+   <div class="fm-sec"><div class="fm-title">📆 營業日分析（店內日均營收）</div>
+    ${wkOpen.length?[1,2,3,4,5,6,0].filter(i=>M.wk[i].n).map(i=>{const w=M.wk[i],mx=bw[0].avg||1;return`<div class="fm-line"><span style="width:70px">星期${WK[i]}</span><span style="flex:1;margin:0 10px;align-self:center;background:rgba(0,0,0,.3);border-radius:6px;height:12px"><span style="display:block;height:12px;border-radius:6px;background:var(--ac);width:${Math.round(w.avg/mx*100)}%"></span></span><span>${money(w.avg)}<small style="color:var(--mu)">（${w.n} 天）</small></span></div>`}).join(''):'<div class="mu">本月尚無資料</div>'}
+    ${M.best?L('單日最高營收',`${dayPlain(M.best.day).slice(5)}（${dayWeek(M.best.day).slice(1)}）${money(M.best.sales.revenue)}`):''}${M.worst?L('單日最低營收',`${dayPlain(M.worst.day).slice(5)}（${dayWeek(M.worst.day).slice(1)}）${money(M.worst.sales.revenue)}`):''}
     ${Object.keys(M.S.src).length?L('訂單來源',Object.entries(M.S.src).map(([k,v])=>`${esc(k)} ${v.n} 單（${pct(v.n,M.S.ok.length)}）`).join('　')):''}</div>
-   <div class="fm-sec"><div class="fm-title">✏️ 本月手動項目（POS 沒有的收入與支出）</div>
-    <div class="modal-tip" style="text-align:left">外送平台的收入、電費、房租等，POS 不知道，請在這裡填。下個月會自動帶入同樣的項目名稱，只要填金額。</div>
-    <div class="mu" style="text-align:left;margin:6px 0 2px">其他收入（例如：熊貓、Uber）</div>${manRows('inc')}
-    <div class="mu" style="text-align:left;margin:10px 0 2px">固定支出（例如：電費、房租、瓦斯）</div>${manRows('exp')}
-    <div class="mu" style="text-align:left;margin:10px 0 2px">盈餘分配（每個月都一樣，留空就不分配）</div>${splitRows}
-    <div class="m-btns" style="position:static;margin:10px 0 0;padding:0;border:0"><button class="btn-confirm" onclick="mrSave()">💾 儲存手動項目</button></div></div>
-   <div class="fm-sec"><div class="fm-title" style="cursor:pointer" onclick="MR.showDays=!MR.showDays;renderMonthReport()">${MR.showDays?'▼':'▶'} 每日明細（${M.figs.length} 天）</div>
-    ${MR.showDays?(M.figs.length?`<div class="tbw"><table><thead><tr><th>日期</th><th>單數</th><th>營收</th><th>現金</th><th>轉帳</th><th>Linepay</th><th>全支付</th><th>手續費</th><th>淨營收</th><th>支出</th><th>現金差額</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`:'<div class="mu">沒有資料</div>'):''}</div>
-   <div class="m-btns" style="flex-wrap:wrap"><button class="btn-cancel" id="mrXl" onclick="mrExport()">📥 匯出本月結論 Excel</button><button class="btn-confirm" id="xlBtn" onclick="exportCashbook()">📥 匯出全部日期彙整 Excel</button></div>`;
+   <div class="fm-sec"><div class="fm-title" style="cursor:pointer" onclick="MR.showDays=!MR.showDays;renderMonthReport()">${MR.showDays?'▼':'▶'} 每日營運明細（${M.figs.length} 天）</div>
+    ${MR.showDays?(M.figs.length?`<div class="tbw"><table><thead><tr><th>日期</th><th>單數</th><th>營收</th><th>現金</th><th>轉帳</th><th>Linepay</th><th>全支付</th><th>手續費</th><th>淨營收</th><th>支出</th><th>現金盤點</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`:'<div class="mu">本月尚無資料</div>'):''}</div>
+   <div class="m-btns" style="flex-wrap:wrap"><button class="btn-cancel" onclick="MR.editing=true;renderMonthReport()">✏️ 修改外送平台淨利與收支</button><button class="btn-cancel" id="mrXl" onclick="mrExport()">📥 匯出月度損益表（Excel）</button><button class="btn-confirm" id="xlBtn" onclick="exportCashbook()">📥 匯出營運明細總表（Excel）</button></div>`;
   $('mBox').scrollTop=y;
 }
 function mrSet(kind,i,f,v){const a=kind==='split'?MR.split:MR.man[kind];if(!a[i])return;a[i][f]=f==='v'?(parseFloat(v)||0):String(v).trim();renderMonthReport()}
 function mrAdd(kind){(kind==='split'?MR.split:MR.man[kind]).push({k:'',v:0});renderMonthReport()}
 function mrDel(kind,i){(kind==='split'?MR.split:MR.man[kind]).splice(i,1);renderMonthReport()}
 async function mrSave(){
+  MR_PLAT.forEach(([k])=>{const el=$('mrp_'+k);if(el)MR.man.plat[k]=el.value});
+  const miss=MR_PLAT.filter(([k])=>{const v=MR.man.plat[k];return v===''||v==null||isNaN(+v)});
+  if(miss.length){MR.tried=true;renderMonthReport();alert('請輸入以下外送平台的本月淨利（沒有營業請填 0）：\n'+miss.map(([,nm])=>'・'+nm).join('\n'));const el=$('mrp_'+miss[0][0]);if(el){el.scrollIntoView({block:'center'});el.focus()}return}
+  const plat={};MR_PLAT.forEach(([k])=>plat[k]=Math.round(+MR.man.plat[k]*100)/100);
   const clean=a=>a.filter(r=>r.k).map(r=>({k:r.k,v:+r.v||0}));
   const sp=clean(MR.split),tot=sp.reduce((a,r)=>a+r.v,0);
-  if(sp.length&&Math.abs(tot-100)>0.01&&!confirm(`盈餘分配合計是 ${tot}%，不是 100%，確定要儲存嗎？`))return;
+  if(sp.length&&Math.abs(tot-100)>0.01&&!confirm(`盈餘分配合計為 ${tot}%，不是 100%，確定要儲存嗎？`))return;
   try{
-    await FB.set(FB.ref(FB.db,'shopMeta/monthly/'+MR.ym),{inc:clean(MR.man.inc),exp:clean(MR.man.exp),at:svNow(),by:whoAmI()});
+    const rec={plat,inc:clean(MR.man.inc),exp:clean(MR.man.exp),at:svNow(),by:whoAmI()};
+    await FB.set(FB.ref(FB.db,'shopMeta/monthly/'+MR.ym),rec);
     await FB.set(FB.ref(FB.db,'shopMeta/split'),{people:sp,at:svNow(),by:whoAmI()});
-    MR.man.saved=true;if(MR.raw)MR.raw.monthly[MR.ym]={inc:clean(MR.man.inc),exp:clean(MR.man.exp)};
-    logAct('月報表',null,'',`${MR.ym.slice(0,4)}/${MR.ym.slice(4)} 手動項目已更新`);
-    toast('✅ 已儲存本月手動項目',()=>{});renderMonthReport();
+    if(MR.raw)MR.raw.monthly[MR.ym]=rec;
+    MR.man={plat:{...plat},inc:rec.inc,exp:rec.exp,saved:true};MR.editing=false;MR.tried=false;
+    logAct('月度損益報告',null,'',`${MR.ym.slice(0,4)}/${MR.ym.slice(4)} 外送平台淨利 ${MR_PLAT.map(([k,nm])=>nm+' $'+plat[k]).join('、')}`);
+    toast('✅ 已產生 '+MR.ym.slice(0,4)+'年'+(+MR.ym.slice(4))+'月 月度損益報告',()=>{});$('mBox').scrollTop=0;renderMonthReport();
   }catch(e){alert('儲存失敗：'+(e.code||e.message))}
 }
 async function mrExport(){
-  const M=MR.model;if(!M)return;
+  const M=MR.model;if(!M||!M.man.saved)return;
   const b=$('mrXl');if(b){b.disabled=true;b.textContent='整理中…'}
-  const t=M.t,R=[],WK='日一二三四五六';
-  R.push([`${M.ym.slice(0,4)}年${+M.ym.slice(4,6)}月 營業結論`,''],[]);
-  R.push(['總收入',Math.round(M.income)],['總支出',Math.round(M.cost)],['淨利',Math.round(M.profit)],['淨利率',pct(M.profit,M.income)],[]);
-  M.split.forEach(r=>R.push([`${r.k}（${r.v}%）`,Math.round(M.profit*r.v/100)]));if(M.split.length)R.push([]);
-  R.push(['【收入】',''],['店內營收',Math.round(t.revenue)],['　訂單數',t.count],['　營業天數',t.days],['　日均營收',t.days?Math.round(t.revenue/t.days):0],['　客單價',Math.round(M.avgTicket)],
-    ['　現金',Math.round(t.cash)],['　轉帳',Math.round(t.transfer)],['　Linepay',Math.round(t.linepay)],['　全支付',Math.round(t.allpay)]);
-  M.man.inc.filter(r=>r.v).forEach(r=>R.push([r.k,r.v]));R.push(['收入合計',Math.round(M.income)],[]);
-  R.push(['【支出】','']);M.vend.forEach(([k,v])=>R.push([k,Math.round(v)]));R.push(['食材進貨小計',Math.round(M.planSum)],['食材占總收入',pct(M.planSum,M.income)]);
-  M.other.forEach(([k,v])=>R.push([k+'（收銀台登記）',Math.round(v)]));M.man.exp.filter(r=>r.v).forEach(r=>R.push([r.k,r.v]));
-  R.push(['手續費',Math.round(t.fee)],['支出合計',Math.round(M.cost)],[]);
-  R.push(['【熱銷 Top 10】','份數','金額']);M.top.forEach(([k,v],i)=>R.push([`${i+1}. ${k}`,v.q,Math.round(v.s)]));R.push([]);
-  R.push(['【星期幾平均營收】','平均','天數']);[1,2,3,4,5,6,0].filter(i=>M.wk[i].n).forEach(i=>R.push(['星期'+WK[i],Math.round(M.wk[i].avg),M.wk[i].n]));
-  if(t.unpaid)R.push([],['未收款',Math.round(t.unpaid)]);
+  const t=M.t,R=[],WK='日一二三四五六',r0=v=>Math.round(v);
+  R.push([`去中心鹹水雞 X 厝邊溫食　${M.ym.slice(0,4)}年${+M.ym.slice(4,6)}月 月度損益表`,'',''],[`產出時間：${fmtDT(Date.now())}`,'',''],[]);
+  R.push(['【損益總覽】','金額','比例'],['營業總收入',r0(M.income),'100%'],['營業總成本',r0(M.cost),pct(M.cost,M.income)],['本月淨利',r0(M.profit),pct(M.profit,M.income)],[]);
+  if(M.split.length){R.push(['【盈餘分配】','金額','比例']);M.split.forEach(r=>R.push([r.k,r0(M.profit*r.v/100),r.v+'%']));R.push([])}
+  R.push(['【收入明細】','金額','占營業總收入'],['店內營收',r0(t.revenue),pct(t.revenue,M.income)],['　現金',r0(t.cash),''],['　轉帳',r0(t.transfer),''],['　Linepay',r0(t.linepay),''],['　全支付',r0(t.allpay),'']);
+  R.push(['外送平台淨利',r0(M.plat),pct(M.plat,M.income)]);MR_PLAT.forEach(([k,nm])=>R.push(['　'+nm,+M.man.plat[k]||0,'']));
+  M.man.inc.filter(r=>r.v).forEach(r=>R.push([r.k,r.v,pct(r.v,M.income)]));R.push(['營業總收入',r0(M.income),'100%'],[]);
+  R.push(['【成本與費用明細】','金額','占營業總收入']);M.vend.forEach(([k,v])=>R.push(['　'+k,r0(v),pct(v,M.income)]));R.push(['食材成本小計',r0(M.planSum),pct(M.planSum,M.income)]);
+  M.other.forEach(([k,v])=>R.push([k,r0(v),pct(v,M.income)]));M.man.exp.filter(r=>r.v).forEach(r=>R.push([r.k,r.v,pct(r.v,M.income)]));
+  R.push(['金流手續費',r0(t.fee),pct(t.fee,M.income)],['營業總成本',r0(M.cost),pct(M.cost,M.income)],[]);
+  R.push(['【營運指標】','數值',''],['店內訂單數',t.count,''],['店內營業天數',t.days,''],['店內日均營收',t.days?r0(t.revenue/t.days):0,''],['平均客單價',r0(M.avgTicket),''],['未收款',r0(t.unpaid),''],[]);
+  R.push(['【熱銷品項排行】','份數','銷售額']);M.top.forEach(([k,v],i)=>R.push([`${i+1}. ${k}`,v.q,r0(v.s)]));R.push([]);
+  R.push(['【營業日分析】','日均營收','營業天數']);[1,2,3,4,5,6,0].filter(i=>M.wk[i].n).forEach(i=>R.push(['星期'+WK[i],r0(M.wk[i].avg),M.wk[i].n]));
   try{
     const X=await loadXLSX(),wb=X.utils.book_new(),ws=X.utils.aoa_to_sheet(R);
-    ws['!cols']=[{wch:26},{wch:14},{wch:12}];X.utils.book_append_sheet(wb,ws,'月結論');
-    X.writeFile(wb,`月結論_${M.ym}.xlsx`);
+    ws['!cols']=[{wch:30},{wch:14},{wch:14}];X.utils.book_append_sheet(wb,ws,'月度損益表');
+    X.writeFile(wb,`月度損益表_${M.ym}.xlsx`);
   }catch(e){
     const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+R.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
-    a.download=`月結論_${M.ym}.csv`;document.body.appendChild(a);a.click();a.remove();
+    a.download=`月度損益表_${M.ym}.csv`;document.body.appendChild(a);a.click();a.remove();
   }
-  if(b){b.disabled=false;b.textContent='📥 匯出本月結論 Excel'}
+  if(b){b.disabled=false;b.textContent='📥 匯出月度損益表（Excel）'}
 }
 
 /* --- 盤點 / 支出 輸入畫面（店員、店長都可用）--- */
@@ -4592,8 +4612,8 @@ function loadXLSX(){
   });
 }
 async function buildCashbookSheets(){
-  const [cbSn,osSn]=await Promise.all([FB.get(FB.ref(FB.db,'cashbook')),FB.get(FB.ref(FB.db,'orders'))]);
-  const all=cbSn.val()||{};
+  const [cbSn,osSn,moSn]=await Promise.all([FB.get(FB.ref(FB.db,'cashbook')),FB.get(FB.ref(FB.db,'orders')),FB.get(FB.ref(FB.db,'shopMeta/monthly'))]);
+  const all=cbSn.val()||{},MON=moSn.val()||{};
   const figs=figsFrom(Object.values(osSn.val()||{}),all);
   const daily=[],exps=[],cnts=[],byMonth={};let cumRev=0,cumNet=0,cumFee=0,cumDiff=0;
   figs.forEach(f=>{
@@ -4609,14 +4629,17 @@ async function buildCashbookSheets(){
       cnts.push([dayPlain(day),nm+'盤點',fmtDT(r.at),r.by||'',...DENOMS.map(d=>(+((r.counts||{})['d'+d])||0)*d),+r.total||0]);
     });
   });
-  const monthly=[];let mRev=0,mNet=0;
+  const monthly=[];let mRev=0,mNet=0,mProfit=0;
   Object.keys(byMonth).sort().forEach(ym=>{
     const t=monthAgg(byMonth[ym]);mRev+=t.revenue;mNet+=t.net;
-    monthly.push([ym.slice(0,4)+'年'+ym.slice(4,6)+'月',t.days,t.count,t.voided,t.revenue,t.cash,t.transfer,t.linepay,t.allpay,t.fl,t.fa,t.fee,t.net,t.days?Math.round(t.revenue/t.days):0,t.unpaid,t.expense,t.deposit,t.topup,t.diffDays?t.diff:'',mRev,mNet]);
+    const m=MON[ym]||{},done=platDone(m.plat),pl=platSum(m.plat),oi=mrRows(m.inc).reduce((a,r)=>a+r.v,0),fx=mrRows(m.exp).reduce((a,r)=>a+r.v,0);
+    const income=t.revenue+pl+oi,profit=income-t.expense-fx-t.fee;if(done)mProfit+=profit;
+    monthly.push([ym.slice(0,4)+'年'+ym.slice(4,6)+'月',t.days,t.count,t.voided,t.revenue,t.cash,t.transfer,t.linepay,t.allpay,t.fl,t.fa,t.fee,t.net,t.days?Math.round(t.revenue/t.days):0,t.unpaid,t.expense,t.deposit,t.topup,t.diffDays?t.diff:'',
+      ...MR_PLAT.map(([k])=>done?(+m.plat[k]||0):'未輸入'),done?pl:'未輸入',oi,fx,done?income:'未輸入',done?Math.round(profit):'未輸入',mRev,mNet,mProfit]);
   });
   return{
     daily:[['營業日','星期','狀態','訂單數','拒單數','營收合計','現金收入','轉帳','Linepay','全支付','Linepay手續費('+rateTxt('Linepay')+')','全支付手續費('+rateTxt('全支付')+')','手續費合計','扣手續費後營收','未收款','開店現金','補鈔','支出合計','存鈔合計','理論應有現金','收店現金','差額','累計營收','累計手續費','累計淨營收','累計差額'],...daily],
-    monthly:[['月份','營業天數','訂單數','拒單數','營收合計','現金收入','轉帳','Linepay','全支付','Linepay手續費','全支付手續費','手續費合計','扣手續費後營收','日均營收','未收款','支出合計','存鈔合計','補鈔合計','現金差額合計','累計營收','累計淨營收'],...monthly],
+    monthly:[['月份','營業天數','訂單數','拒單數','店內營收','現金收入','轉帳','Linepay','全支付','Linepay手續費','全支付手續費','手續費合計','扣手續費後營收','日均營收','未收款','支出合計（含食材）','存鈔合計','補鈔合計','現金差額合計',...MR_PLAT.map(([,nm])=>nm+' 淨利'),'外送平台淨利合計','其他收入','固定支出','營業總收入','本月淨利','累計店內營收','累計淨營收','累計本月淨利（已輸入外送的月份）'],...monthly],
     exps:[['營業日','時間','類別','金額','說明','登錄人'],...exps],
     cnts:[['營業日','類型','時間','登錄人',...DENOMS.map(d=>'$'+d+' 金額'),'合計'],...cnts]
   };
@@ -4629,22 +4652,22 @@ async function exportCashbook(){
     const stamp=ymd(new Date());
     try{
       const X=await loadXLSX(),wb=X.utils.book_new();
-      [[S.daily,'日報表彙整'],[S.monthly,'月報表彙整'],[S.exps,'支出與存鈔明細'],[S.cnts,'盤點明細']].forEach(([rows,name])=>{
+      [[S.monthly,'每月損益彙整'],[S.daily,'每日營運明細'],[S.exps,'支出與存鈔明細'],[S.cnts,'現金盤點明細']].forEach(([rows,name])=>{
         const ws=X.utils.aoa_to_sheet(rows);
         ws['!cols']=rows[0].map((_,i)=>({wch:i===0?12:14}));
         X.utils.book_append_sheet(wb,ws,name);
       });
-      X.writeFile(wb,'收銀日報彙整_'+stamp+'.xlsx');
+      X.writeFile(wb,'營運明細總表_'+stamp+'.xlsx');
     }catch(e){
       /* 沒有網路載入 Excel 元件時，改匯出 CSV（只有日報表彙整） */
       const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
       const csv='\ufeff'+S.daily.map(r=>r.map(q).join(',')).join('\r\n');
       const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
-      a.download='收銀日報彙整_'+stamp+'.csv';document.body.appendChild(a);a.click();a.remove();
+      a.download='營運明細總表_'+stamp+'.csv';document.body.appendChild(a);a.click();a.remove();
       alert('Excel 元件載入失敗，已改匯出 CSV（只含日報表彙整）。');
     }
   }catch(e){alert('匯出失敗：'+(e.code||e.message))}
-  if(btn){btn.disabled=false;btn.textContent='📥 匯出彙整 Excel（全部日期）'}
+  if(btn){btn.disabled=false;btn.textContent='📥 匯出營運明細總表（Excel）'}
 }
 
 /* ===== 當日庫存（賣完為止）===== */
