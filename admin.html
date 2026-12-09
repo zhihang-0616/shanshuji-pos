@@ -98,6 +98,8 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
  .pit2 input.pi{height:34px!important;font-size:15px!important}
  .pit2.phd{grid-template-columns:24px 1fr;padding:4px 2px}.pit2.phd span:nth-child(n+3){display:none}
  .pgc .pgh{flex-wrap:wrap;gap:4px 8px}
+.pgh .pgnote{flex:1;min-width:180px;font-weight:400;color:var(--tx);background:rgba(0,0,0,.25);border:1px dashed var(--ln);border-radius:8px;padding:5px 10px;font-size:13.5px;cursor:text}
+.pgh .pgnote:not(:placeholder-shown){border-style:solid;border-color:var(--ac);color:var(--ac2)}
  .pgc .pgh .pgn{white-space:nowrap}
  .pgc .pgh .pgs{order:5;flex-basis:100%;padding-left:22px}
 }
@@ -4119,7 +4121,7 @@ async function planQRender(){
       if(!it||!it.name)return;
       const qn=parseFloat(it.qty)||0,pr=+it.price||0,amt=+it.amount||(qn&&pr?Math.round(qn*pr*100)/100:0);
       if(!(it.qty!==''&&it.qty!=null)&&!amt&&!it.done)return;
-      const t=sqNorm(it.name+' '+(gr.name||'')+' '+(it.note||'')+' '+(it.unit||'')+' '+day+' '+dayLabel(day));
+      const t=sqNorm(it.name+' '+(gr.name||'')+' '+(gr.note||'')+' '+(it.note||'')+' '+(it.unit||'')+' '+day+' '+dayLabel(day));
       if(terms.every(w=>t.includes(w)))R.push({day,grp:gr.name||'',it,amt,done:!!(it.done)});
     });
   }));
@@ -4184,7 +4186,7 @@ const planStatus=g=>{const b=gBought(g),[d]=gCount(g);return b>0?`<span style="c
 function planCard(gid,g){
   const cat=PLAN.catalog[g.cid]||{},coll=!!planColl()[gid];
   return `<div class="pgc" id="pg_${gid}">
-   <div class="pgh" onclick="planToggle('${gid}')"><span id="pga_${gid}">${coll?'▶':'▼'}</span><b class="pgn">🛒 ${esc(g.name)}</b><span class="pgs" id="pgs_${gid}">${planSum(g)}</span><span style="flex:1"></span><button class="chip sm" onclick="event.stopPropagation();planDelGroup('${gid}')">移除群組</button></div>
+   <div class="pgh" onclick="planToggle('${gid}')"><span id="pga_${gid}">${coll?'▶':'▼'}</span><b class="pgn">🛒 ${esc(g.name)}</b><span class="pgs" id="pgs_${gid}">${planSum(g)}</span><input class="pi pgnote" lang="zh-TW" maxlength="200" title="群組備註：只記在這一天，改完按 Enter 或點別的地方就會儲存" placeholder="📝 這天的備註（例如：老闆說下週漲價）" value="${esc(g.note||'')}" onclick="event.stopPropagation()" onmousedown="event.stopPropagation()" onkeydown="event.stopPropagation();if(event.key==='Enter'&&!event.isComposing){event.preventDefault();this.blur()}" onchange="planGroupNote('${gid}',this.value)"><button class="chip sm" onclick="event.stopPropagation();planDelGroup('${gid}')">移除群組</button></div>
    <div class="pgb" id="pgb_${gid}" style="display:${coll?'none':'block'}">
     <div id="pi_${gid}">${planItemsHtml(gid)}</div>
     <div style="display:flex;justify-content:space-between;align-items:center;margin:8px 0 3px"><span style="color:var(--mu);font-size:12px">常用品項（點一下加入，再輸入數量）</span><button class="chip sm" onclick="planManage('${gid}')">⚙ 編輯常用品項</button></div>
@@ -4255,6 +4257,18 @@ async function planAddGroup(arg){
   const el=$('pgName');if(el)el.value='';
   $('planGroups').insertAdjacentHTML('beforeend',planCard(cid,PLAN.groups[cid]));
   planRefresh(cid);
+}
+/* 群組備註：每天分開記（存在當天的採購清單 shopPlan/日期/群組/note） */
+async function planGroupNote(gid,v){
+  const g=PLAN.groups[gid];if(!g)return;
+  const note=String(v||'').trim().slice(0,200);
+  if((g.note||'')===note)return;
+  try{
+    const r=FB.ref(FB.db,'shopPlan/'+PLAN.day+'/'+gid+'/note');
+    if(note)await FB.set(r,note);else await FB.remove(r);
+    g.note=note;PLAN_ALL=null;
+    toast(note?'✅ 已儲存 '+planMD(PLAN.day)+'「'+(g.name||'')+'」的備註':'已清除 '+planMD(PLAN.day)+'「'+(g.name||'')+'」的備註',()=>{});
+  }catch(e){alert('備註儲存失敗：'+(e.code||e.message))}
 }
 function planNameIn(gid){      // 打到已經記過的品名，單位和單價自動帶出
   const g=PLAN.groups[gid],cat=PLAN.catalog[g.cid]||{},nm=$('pn_'+gid).value.trim();
