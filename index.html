@@ -240,6 +240,9 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .ibtn.pulse{background:var(--bad);color:#fff;border-color:var(--bad);animation:pulse 1s infinite}
 /* 營業狀態橫幅 / 表格 / 進度 */
 /* 公告跑馬燈（後台管理 → 公告與跑馬燈 可修改） */
+#dlvBar{padding:8px 12px;background:linear-gradient(90deg,#1f5f3a,#2e7d4f);color:#fff;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+#dlvBar button{background:rgba(0,0,0,.35);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:8px;padding:4px 10px;font-size:12.5px;font-weight:700}
+body.dlv-mode .cart{box-shadow:0 0 0 3px #2e7d4f inset}
 #shopInfo{display:none;flex-wrap:wrap;justify-content:center;gap:4px 14px;padding:6px 10px;background:rgba(20,10,3,.85);border-bottom:1px solid var(--ln);font-size:13.5px;color:var(--tx);line-height:1.5}
 #shopInfo.on{display:flex}
 #shopInfo a{color:var(--ac2);text-decoration:underline;text-underline-offset:3px;font-weight:700}
@@ -363,6 +366,7 @@ input[type=time],input[type=datetime-local]{color-scheme:dark}
  <div class="brand-center">
   <div class="brand-row"><img class="logo" src="logo.png" alt="去中心鹹水雞"><b class="shop">去中心鹹水雞 X 厝邊溫食<small class="shop-s">(炒麵。燴飯專賣店)</small></b><span class="sep">｜</span><b class="sub">POS 點餐系統</b></div>
   <div class="brand-actions">
+   <button class="ibtn" id="dlvBtn" onclick="openDelivery()">🛵 外送出單</button>
    <button class="ibtn" id="cashBtn" onclick="openCash()">💵 收銀盤點</button>
    <button class="ibtn" id="ordersBtn" onclick="openOrders()">📦 訂單管理</button>
    <button class="ibtn" id="itemsBtn" onclick="itemsMenu()">🍱 品項管理</button>
@@ -383,7 +387,7 @@ input[type=time],input[type=datetime-local]{color-scheme:dark}
  <section class="pane"><div class="ph" id="ph"></div><div class="msq"><input type="search" id="mq" placeholder="🔍 搜尋餐點，例如：王子麵、雞胸" autocomplete="off" oninput="mqSet(this.value)"></div><div class="grid" id="grid"></div></section>
  <aside class="cart">
   <div class="ch"><h3>📦 訂單明細</h3><button onclick="clearCart()">清空</button></div>
-  <div class="pbar" id="pbar"></div>
+  <div id="dlvBar" style="display:none"></div><div class="pbar" id="pbar"></div>
   <div class="cl" id="cl"></div>
   <div class="cf"><button type="button" id="cbtn" hidden onclick="toggleCart()">🧾 查看已點餐點・修改數量 ▲</button><div id="phint"></div><div class="sum" onclick="toggleCart()"><span id="cnt">共 0 項</span><b id="tot">$0</b></div>
    <button class="go" id="go" disabled onclick="openCheckout()">下一步：填寫取餐資訊</button></div>
@@ -420,7 +424,7 @@ MENU_DEFAULT.find(c=>c.k.startsWith('自由流通麵')).noodle=true;
   if(it.id==='w8'||it.id==='w9')it.opts=[{n:'薑絲',req:false,multi:false,tip:'未勾選時，系統將自動以「加薑絲」製作',ch:[{n:'不要薑絲',p:0}]}];
  })}
 const split=k=>{const m=k.match(/^(.*?)\s*\((.*?)\)$/);return m?[m[1],m[2]]:[k,'']};
-let cur=0,cart=[],curP=0,PZ=false;
+let cur=0,cart=[],curP=0,PZ=false,DLV=null;   // DLV：外送出單模式 {plat,no}
 const ADMIN_PARAM=new URLSearchParams(location.search).get('mode')==='admin'||/\/admin(\.html)?\/?$/.test(location.pathname);
 /* 兩種顧客頁面：① 線上版（預設網址，沒有現場客選項，姓名電話必填）② 現場客版（掃桌上 QR Code 進來，網址帶 ?mode=walkin，姓名電話免填）。
    付款後從 LINE Pay 跳回來網址會被清掉，所以現場客版會在這支手機記 3 小時 */
@@ -942,7 +946,7 @@ function renderGrid(){
 }
 function handleCardClick(id){
   if(isSoldOutMode){toggleItemSoldOut(id);return}
-  if(isClosed()){toast('目前休息中，暫停接單');return}
+  if(isClosed()&&!DLV){toast('目前休息中，暫停接單');return}
   const item=find(id);
   const _ci=MENU.indexOf(catOf(id));
   if((soldOutItems[id]||soldOutCats[catKey(_ci>=0?_ci:cur)]||stockLeft(id)<=0)&&!OVR[baseId(id)]){
@@ -1297,7 +1301,7 @@ function renderCart(){
       <div style="display:flex;gap:6px"><input id="pName" value="${esc(P[curP].name)}" placeholder="這份餐點是給誰的？（選填）" oninput="CK.people[curP].name=this.value" onchange="renderCart()"><button class="chip" onclick="delPerson(${curP})">移除此位</button></div>
       <div class="hint">目前點的餐會加到「${esc(plabel(curP))}」，全部點完再一次送單</div>`
     :`<button class="chip" onclick="addPerson()" style="align-self:flex-start">＋ 幫別人一起點（分開計）</button>`;
-  const row=(x,j)=>`<div class="ci"><div class="cr"><button class="del-btn" onclick="removeItem(${j})" title="刪除">✕</button><span class="t">${esc(x.name)}</span><span class="p">$${x.price*x.qty}</span></div>
+  const row=(x,j)=>`<div class="ci"><div class="cr"><button class="del-btn" onclick="removeItem(${j})" title="刪除">✕</button><span class="t">${esc(x.name)}</span><span class="p">${DLV?'':'$'+x.price*x.qty}</span></div>
    <div class="stp"><button onclick="qty(${j},-1)">−</button><span>${x.qty}</span><button onclick="qty(${j},1)">+</button></div></div>`;
   let h;
   if(!multi)h=cart.length?cart.map(row).join(''):'<div class="empty"><i>🛒</i>點選左側餐點加入訂單</div>';
@@ -1307,10 +1311,11 @@ function renderCart(){
     return `<div class="pgh${i===curP?' cur':''}" onclick="selPerson(${i})"><span>👤 ${esc(plabel(i))}</span><span>$${sub}</span></div>`
       +(its.length?its.map(([x,j])=>row(x,j)).join(''):'<div class="hint" style="padding:8px">（尚未點餐）</div>');
   }).join('');
-  const PR=cart.length?promoCalc(cart,promoCh()):null;
+  const PR=cart.length&&!DLV?promoCalc(cart,promoCh()):null;
   $('cl').innerHTML=h+(PR&&(PR.lines.length||PR.gifts.length||PR.hints.length)?`<div style="padding:6px 10px;border-top:1px dashed var(--ln);margin-top:4px">${promoLinesHtml(PR)}</div>`:'');
   const n=cart.reduce((a,x)=>a+x.qty,0),t=cart.reduce((a,x)=>a+x.qty*x.price,0)-(PR?PR.disc:0);
-  $('cnt').textContent=`共 ${n} 項`+(PR&&PR.disc?`・🎉 已省 $${PR.disc}`:'')+(PR&&PR.gifts.length?'・🎁 有贈品':'')+(multi?`・正在幫「${plabel(curP)}」點餐`:'');$('tot').textContent='$'+t;$('go').disabled=!n||isClosed();
+  $('cnt').textContent=`共 ${n} 項`+(PR&&PR.disc?`・🎉 已省 $${PR.disc}`:'')+(PR&&PR.gifts.length?'・🎁 有贈品':'')+(multi?`・正在幫「${plabel(curP)}」點餐`:'');$('tot').textContent=DLV?'🛵 外送':'$'+t;$('go').disabled=!n||(isClosed()&&!DLV);
+  dlvBarRender();
   // 手機：明顯的「查看已點餐點」按鈕（有點餐才出現；數量增加時閃一下提醒客人可以點開）
   const cb=$('cbtn');if(cb){cb.hidden=!n;if(n>(window._lastN||0)&&!document.querySelector('.cart').classList.contains('cart-open')){cb.classList.remove('pulse');void cb.offsetWidth;cb.classList.add('pulse')}if(!n){document.querySelector('.cart').classList.remove('cart-open');window._nudgeDone=false}window._lastN=n}
   // 底部優惠提醒：最接近門檻的一則；剛達成的優惠跳通知
@@ -1411,8 +1416,9 @@ function fillCustBadges(){
   });
 }
 function openCheckout(skipNudge){
+  if(DLV){if(cart.length)renderDlvForm();return}
   if(!cart.length||isClosed())return;
-  if(!skipNudge&&!isAdmin&&!window._nudgeDone&&promoNudgeOpen())return;
+  if(!skipNudge&&!window._nudgeDone&&promoNudgeOpen())return;      // 客人手機和店內 POS 都會提醒（同一張單按過「不用了」就不再跳）
   if(!isAdmin&&!WALKIN_PAGE){try{const ci=JSON.parse(localStorage.getItem('cust_info')||'null');if(ci){if(!CK.name)CK.name=ci.name||'';if(!CK.phone)CK.phone=ci.phone||''}}catch(e){}}   // 客人這支手機記住上次的姓名電話
   if(dropSoldFromCart('下列品項已經售完，已從購物車移除：')){if(!cart.length)return}
   const bad=noodleViolation();
@@ -1457,6 +1463,7 @@ function toggleGear(v){
   if(GEAR_EX.includes(v)){CK.gear=CK.gear.filter(x=>!GEAR_EX.includes(x));CK.gear.push(v)}   // 二選一
   else if(CK.gear.includes(v))CK.gear=CK.gear.filter(x=>x!==v);
   else CK.gear.push(v);
+  if(DLV){renderDlvForm();return}
   renderCheckout();
 }
 function fmtPhone(el){
@@ -1780,7 +1787,7 @@ function finishOrder(){
 
 /* ===== 店家登入（Firebase Auth）===== */
 function setAdminUI(on){setTimeout(()=>{try{infoRender()}catch(e){}},0);
-  ['cashBtn','ordersBtn','itemsBtn','soundBtn','logoutBtn'].forEach(id=>$(id).style.display=on?'block':'none');
+  ['dlvBtn','cashBtn','ordersBtn','itemsBtn','soundBtn','logoutBtn'].forEach(id=>$(id).style.display=on?'block':'none');
   $('adminBtn').style.display=on&&isManager()?'block':'none';
   $('logoutBtn').textContent='🚪 登出（'+(isManager()?'店長':'店員')+'）';
   $('statusPill').classList.toggle('admin-mode',on);
@@ -2529,6 +2536,114 @@ function promoAdviceHtml(r){
 }
 function promoApplyAdv(){const a=promoAdvice(PE.r);if(a&&a.set){Object.assign(PE.r,a.set);renderPromoEdit();toast('已套用建議，確認後按「儲存」')}}
 
+/* ===== 🛵 外送出單：Uber Eats／熊貓的單用 POS 出廚房單（不收錢、不算營業額），紀錄存在 deliveryLog/<營業日> ===== */
+const DLV_PLATS=[['熊貓','🐼'],['Uber Eats','🟢']];
+let DLVF={plat:'',no:''},DLVH={day:''};
+function openDelivery(){
+  if(!isAdmin)return;
+  viewingOrders=viewingStats=viewingTrack=false;$('mBox').className='m-box';
+  const p=DLVF;
+  $('mBox').innerHTML=`<div class="oh"><h3>🛵 外送出單</h3><button onclick="closeModal()">關閉</button></div>
+   <div class="fm-sec">
+    <div class="fm-row"><b>平台*</b><div class="chips">${DLV_PLATS.map(([n,ic])=>`<button class="chip${p.plat===n?' on':''}" style="font-size:16px;padding:10px 18px" onclick="DLVF.plat='${n}';openDelivery()">${ic} ${n}</button>`).join('')}</div></div>
+    <div class="fm-row"><b>單號*</b><input id="dlvNo" maxlength="20" value="${esc(p.no)}" placeholder="平台上的訂單編號，例如 A1B2 或 1234" oninput="DLVF.no=this.value" style="font-size:18px;font-weight:800"></div>
+    <div class="modal-tip" style="text-align:left">按「開始點品項」後，用平常的菜單點品項（口味選項照常選），再按「下一步」選倉位調整、配備，就會印出<b>外送廚房單</b>（沒有價格）。<br>外送單<b>不會</b>算進營業額，只會留下出單紀錄。</div>
+   </div>
+   <div class="m-btns"><button class="btn-cancel" onclick="openDlvHist()">📜 外送出單紀錄</button><button class="btn-confirm" onclick="dlvStart()">🛵 開始點品項</button></div>`;
+  $('modal').classList.add('open');
+  setTimeout(()=>{const e=$('dlvNo');if(e&&p.plat&&!p.no)e.focus()},50);
+}
+function dlvStart(){
+  DLVF.no=(($('dlvNo')||{}).value||DLVF.no||'').trim();
+  if(!DLVF.plat){alert('請選擇平台（熊貓或 Uber Eats）');return}
+  if(!DLVF.no){alert('請輸入平台的單號');return}
+  if(cart.length&&!DLV&&!confirm('購物車裡還有東西，開始外送出單會先清空購物車，確定嗎？'))return;
+  if(!DLV){cart=[];CK.people=[newP()];curP=0;CK.gear=[];CK.note=''}
+  DLV={plat:DLVF.plat,no:DLVF.no};document.body.classList.add('dlv-mode');
+  closeModal();renderCart();renderGrid();toast(`🛵 外送出單模式：${DLV.plat} #${DLV.no}，請點品項`);
+}
+function dlvCancel(){
+  if(cart.length&&!confirm('取消外送出單？已點的品項會清空。'))return;
+  DLV=null;DLVF={plat:'',no:''};cart=[];CK.people=[newP()];curP=0;CK.gear=[];CK.note='';document.body.classList.remove('dlv-mode');renderCart();renderGrid();
+}
+function dlvBarRender(){
+  const b=$('dlvBar'),pb=$('pbar'),go=$('go');if(!b)return;
+  if(DLV){b.style.display='flex';b.innerHTML=`<span>🛵 外送出單：${esc(DLV.plat)} #${esc(DLV.no)}</span><span><button onclick="openDelivery()">改單號</button> <button onclick="dlvCancel()">取消外送</button></span>`;if(pb)pb.style.display='none';if(go)go.textContent='下一步：倉位調整・配備（外送出單）'}
+  else{b.style.display='none';if(pb)pb.style.display='';if(go)go.textContent='下一步：填寫取餐資訊'}
+}
+function renderDlvForm(){
+  const pp=CK.people[0],n=cart.reduce((a,x)=>a+x.qty,0);
+  const ch=(k,v)=>`<button class="chip${pp[k]===v?' on':''}" onclick="CK.people[0].${k}=CK.people[0].${k}==='${v}'?'':'${v}';renderDlvForm()">${v}</button>`;
+  const gc=v=>`<button class="chip${CK.gear.includes(v)?' on':''}" onclick="toggleGear('${v}')">${v}</button>`;
+  $('mBox').className='m-box';
+  $('mBox').innerHTML=`<div class="oh"><h3>🛵 外送出單：${esc(DLV.plat)} #${esc(DLV.no)}</h3><button onclick="closeModal()">返回點餐</button></div>
+   <div class="fm-sec"><div class="fm-title">品項（共 ${n} 項）</div>
+    ${cart.map(x=>`<div class="fm-line"><span><b>${esc(x.name)}</b>${x.inc?`<br><span class="mu">└ ${esc(x.inc)}</span>`:''}</span><span>×${x.qty}</span></div>`).join('')}</div>
+   <div class="fm-sec"><div class="fm-title">倉位調整(選取口味)</div>
+    <div class="fm-row"><b>口味:</b><div class="chips">${['原味','蒜味','泰式'].map(v=>ch('flavor',v)).join('')}</div></div>
+    <div class="fm-row"><b>辣度:</b><div class="chips">${['不辣','小辣','中辣','大辣'].map(v=>ch('spice',v)).join('')}</div></div>
+    <div class="fm-row"><b>鹹度:</b><div class="chips">${['清淡','正常','重鹹'].map(v=>ch('salt',v)).join('')}</div></div></div>
+   <div class="fm-sec"><div class="fm-row"><b>配備:</b><div class="chips">${['需熱食','需餐具','不需餐具'].map(gc).join('')}</div></div>
+    <div class="fm-row"><b>備註:</b><input id="dlvNote" value="${esc(CK.note||'')}" placeholder="平台上客人的備註（例如：不要香菜）" oninput="CK.note=this.value"></div></div>
+   <div class="m-btns"><button class="btn-cancel" onclick="closeModal()">上一步</button><button class="btn-confirm" onclick="dlvSubmit()">🖨 出外送單</button></div>`;
+  $('modal').classList.add('open');
+}
+function prnDlvRows(o){
+  const R=[];
+  R.push({t:'外送單',s:2,b:true,a:'c'},{t:o.plat,s:3,b:true,a:'c'},{t:'#'+o.no,s:3,b:true,a:'c'},{t:'共 '+itemCnt(o)+' 項',s:2,b:true,a:'c'},{dash:1});
+  (o.items||[]).forEach(x=>{R.push({t:x.name+'  ×'+x.qty,s:2,b:true});if(x.inc)R.push({t:'　└ '+x.inc,s:1})});
+  const opt=[o.flavor,o.spice,o.salt].filter(Boolean).join(' / ');
+  if(opt)R.push({gap:4},{t:opt,s:2,b:true});
+  if((o.gear||[]).length)R.push({t:'配備：'+o.gear.join('、'),s:2,b:true});
+  if(o.note)R.push({t:'備註：'+o.note,s:2,b:true});
+  R.push({dash:1},{t:'★ 共 '+itemCnt(o)+' 項，裝袋請核對 ★',s:2,b:true,a:'c'},{dash:1},{t:'出單 '+fmtDT(o.at||Date.now()),s:1,a:'r'});
+  return R;
+}
+async function dlvSubmit(){
+  if(!cart.length){alert('還沒有點品項');return}
+  const pp=CK.people[0],t=svNow();
+  const o={plat:DLV.plat,no:DLV.no,items:cart.map(x=>{const y={name:x.name,qty:x.qty,id:x.id};if(x.inc)y.inc=x.inc;return y}),
+    flavor:pp.flavor||'',spice:pp.spice||'',salt:pp.salt||'',gear:[...CK.gear],note:(CK.note||'').trim(),at:t,by:whoAmI()};
+  let printed=false,err='';
+  if(prnCfg().on){const r=await prnPrint(prnDlvRows(o));printed=r.ok;err=r.ok?'':r.err}else err='出單機還沒啟用（後台管理 → 出單設定）';
+  o.printed=printed;
+  try{await FB.set(FB.push(FB.ref(FB.db,'deliveryLog/'+bizDay(t))),o)}catch(e){alert('出單紀錄儲存失敗：'+(e.code||e.message)+'\n（請確認 Firebase 規則已更新）')}
+  logAct('外送出單',null,'',`${o.plat} #${o.no}：${o.items.map(x=>x.name+'×'+x.qty).join('、')}${printed?'':'（未印出）'}`);
+  DLV=null;DLVF={plat:o.plat,no:''};cart=[];CK.people=[newP()];curP=0;CK.gear=[];CK.note='';document.body.classList.remove('dlv-mode');
+  closeModal();renderCart();renderGrid();
+  if(printed)toast(`🖨 已印出外送單：${o.plat} #${o.no}`);else alert(`外送單已記錄，但沒有印出來：${err}\n可以到「🛵 外送出單 → 📜 外送出單紀錄」按「補印」。`);
+}
+async function openDlvHist(day){
+  if(!isAdmin)return;
+  DLVH.day=day||DLVH.day||bizDay(Date.now());
+  viewingOrders=viewingStats=viewingTrack=false;$('mBox').className='m-box wide';$('modal').classList.add('open');
+  const d=DLVH.day,dash=d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6,8);
+  $('mBox').innerHTML=`<div class="oh"><h3>📜 外送出單紀錄</h3><button onclick="openDelivery()">返回</button></div><div style="text-align:center;color:var(--mu);padding:20px">讀取中…</div>`;
+  let L=[];
+  try{const sn=await FB.get(FB.ref(FB.db,'deliveryLog/'+d));L=Object.entries(sn.val()||{}).map(([k,v])=>({...v,id:k})).sort((a,b)=>(b.at||0)-(a.at||0))}
+  catch(e){$('mBox').innerHTML=`<div class="oh"><h3>📜 外送出單紀錄</h3><button onclick="openDelivery()">返回</button></div><div class="modal-tip">讀取失敗：${esc(e.code||e.message)}（請確認 Firebase 規則已更新）</div>`;return}
+  window._dlvL=L;
+  const cnt=p=>L.filter(o=>o.plat===p).length;
+  const rows=L.map((o,i)=>`<tr><td>${twHM(o.at)}</td><td>${esc(o.plat)}</td><td><b>#${esc(o.no)}</b></td><td style="text-align:left">${(o.items||[]).map(x=>esc(x.name)+'×'+x.qty).join('、')}<br><span class="mu">${esc([o.flavor,o.spice,o.salt].filter(Boolean).join(' / '))}${(o.gear||[]).length?'｜'+esc(o.gear.join('、')):''}${o.note?'｜'+esc(o.note):''}</span></td><td>${o.printed?'✅':'<span style="color:var(--bad)">未印出</span>'}</td><td style="white-space:nowrap"><button class="chip sm" onclick="dlvReprint(${i})">🖨 補印</button><br><button class="chip sm" style="color:var(--bad);margin-top:4px" onclick="dlvDel(${i})">刪除</button></td></tr>`).join('');
+  $('mBox').innerHTML=`<div class="oh"><h3>📜 外送出單紀錄</h3><button onclick="openDelivery()">返回</button></div>
+   <div class="fm-row" style="gap:6px;flex-wrap:wrap"><button class="chip" onclick="dlvHistShift(-1)">◀ 前一天</button><input type="date" value="${dash}" onchange="const v=this.value.replace(/-/g,'');if(/^\d{8}$/.test(v))openDlvHist(v)" style="max-width:160px"><button class="chip" onclick="dlvHistShift(1)">後一天 ▶</button><button class="chip" onclick="openDlvHist(bizDay(Date.now()))">今天</button></div>
+   <div class="fm-line"><span>${dash}　共 <b>${L.length}</b> 張</span><span>${DLV_PLATS.map(([p,ic])=>`${ic} ${p} ${cnt(p)} 張`).join('　')}</span></div>
+   <div class="tbw"><table style="min-width:640px"><thead><tr><th>時間</th><th>平台</th><th>單號</th><th>品項／倉位調整／配備</th><th>出單</th><th></th></tr></thead><tbody>${rows||'<tr><td colspan="6" style="text-align:center;color:var(--mu);padding:20px">這一天沒有外送出單紀錄</td></tr>'}</tbody></table></div>
+   <div class="m-btns"><button class="btn-cancel" onclick="openDelivery()">返回</button></div>`;
+}
+function dlvHistShift(n){const d=DLVH.day,t=new Date(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6,8)+n);openDlvHist(t.getFullYear()+String(t.getMonth()+1).padStart(2,'0')+String(t.getDate()).padStart(2,'0'))}
+async function dlvReprint(i){
+  const o=(window._dlvL||[])[i];if(!o)return;
+  if(!prnCfg().on){toast('🖨 尚未開啟出單機：請到「後台管理 → 出單設定」勾選啟用',()=>{});return}
+  const r=await prnPrint(prnDlvRows(o));
+  if(r.ok&&!o.printed){try{await FB.set(FB.ref(FB.db,'deliveryLog/'+DLVH.day+'/'+o.id+'/printed'),true)}catch(e){}}
+  toast(r.ok?'🖨 已補印 '+o.plat+' #'+o.no:'🖨 出單失敗：'+r.err,()=>{});if(r.ok)openDlvHist();
+}
+async function dlvDel(i){
+  const o=(window._dlvL||[])[i];if(!o||!confirm(`刪除這筆外送出單紀錄？\n${o.plat} #${o.no}`))return;
+  try{await FB.remove(FB.ref(FB.db,'deliveryLog/'+DLVH.day+'/'+o.id));logAct('外送出單',null,'',`刪除紀錄：${o.plat} #${o.no}`);openDlvHist()}catch(e){alert('刪除失敗：'+(e.code||e.message))}
+}
+
 /* ---------- 加入優惠品項：不用選口味的直接加；要選口味的打開選項視窗 ---------- */
 function needOpts(id){const it=find(id),cat=catOf(id);if(!it)return false;return (['s1','s2','s3'].includes(id)&&cat&&cat.combo)||(cat&&cat.noodle)||effOpts(it,cat).length>0}
 function promoAddList(list){
@@ -2582,7 +2697,7 @@ function renderPromoNudge(){
   $('mBox').innerHTML=`<h3>🎉 結帳前，看看這些優惠</h3>
    <div class="mu" style="font-size:13px;margin:-4px 0 6px">目前小計 $${sub}${PR.disc?`，已省 $${PR.disc}`:''}</div>
    ${N.map(row).join('')}
-   <div class="m-btns"><button class="btn-cancel" onclick="closeModal();PZ=true;renderNav();renderGrid();scrollTo({top:0,behavior:'smooth'})">🛒 繼續點餐</button><button class="btn-confirm" onclick="window._nudgeDone=true;closeModal();openCheckout(true)">不用了，下一步</button></div>`;
+   <div class="m-btns"><button class="btn-cancel" onclick="closeModal();PZ=true;renderNav();renderGrid();scrollTo({top:0,behavior:'smooth'})">🛒 繼續點餐</button><button class="btn-confirm" onclick="window._nudgeDone=true;closeModal();openCheckout(true)">${isAdmin?'不用了，結帳':'不用了，下一步'}</button></div>`;
   $('modal').classList.add('open');
 }
 function nudgeAdd(i){
