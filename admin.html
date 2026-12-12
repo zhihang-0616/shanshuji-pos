@@ -2140,15 +2140,65 @@ function openNoticeSettings(){
   $('mBox').innerHTML=meHead('📢 公告與跑馬燈','openAdminPanel()')+`<div class="fm-sec">
    ${SHOP.notice?'':'<div class="modal-tip" style="text-align:left">目前顯示的是預設的<b>喬遷公告</b>，按「儲存」後就會改用你在這裡設定的內容。</div>'}
    <div class="fm-row" style="gap:8px"><input type="checkbox" id="anBarOn" ${b.on?'checked':''}><b style="font-size:15px">顯示跑馬燈</b>（店名下方，客人和店家頁面都看得到）</div>
-   <textarea id="anBarTx" style="${ta}" maxlength="300" placeholder="跑馬燈文字">${esc(b.text||'')}</textarea>
+   <textarea id="anBarTx" style="${ta}" maxlength="600" placeholder="跑馬燈文字">${esc(b.text||'')}</textarea>
    <div class="fm-row" style="gap:8px;margin-top:14px"><input type="checkbox" id="anPopOn" ${p.on?'checked':''}><b style="font-size:15px">客人打開點餐頁時，先跳出公告</b></div>
    <div class="fm-row"><b>標題</b><input id="anPopTi" maxlength="40" value="${esc(p.title||'')}" placeholder="例如：🏠 我們準備搬家囉！"></div>
-   <textarea id="anPopTx" style="${ta}" maxlength="300" placeholder="公告內容（可以換行，簡短就好）">${esc(p.text||'')}</textarea>
+   <textarea id="anPopTx" style="${ta};min-height:110px" maxlength="800" placeholder="公告內容（可以換行，簡短就好）">${esc(p.text||'')}</textarea>
    <div class="fm-row" style="margin-top:8px"><b>詳情連結</b><input id="anPopLk" maxlength="300" value="${esc(p.link||'')}" placeholder="選填，例如 move.html 或 https://…"></div>
    <div class="mu" style="font-size:12.5px">有填詳情連結時，公告會多一個「📍 看詳情・導航」按鈕，點跑馬燈也會打開公告。喬遷頁的檔名是 move.html。</div>
-  </div>
+  </div>${annPromoBox()}
   <div class="m-btns"><button class="btn-cancel" onclick="annOpen(false)">預覽公告</button><button class="btn-confirm" onclick="saveNoticeSettings()">儲存</button></div>`;
   $('modal').classList.add('open');
+}
+/* 優惠文案：把「啟用中」的優惠寫成客人一看就懂的句子，勾選後加進公告或跑馬燈（加進去之後還可以自己改） */
+function promoCopy(r){
+  const P=pName,S=pPrice,n=v=>+v||0,T=PROMO_TYPES[r.type]||{ic:'🎉'};
+  const N='日一二三四五六',days=(Array.isArray(r.days)?r.days:Object.values(r.days||{})).map(Number);
+  let t={
+    gift:`消費滿 $${n(r.min)}，送「${P(r.gift)}」${Math.max(1,n(r.gq))>1?Math.max(1,n(r.gq))+' 份':'一份'}`,
+    bxg:`「${P(r.item)}」買${cnN(r.bx||1)}送${cnN(r.gy||1)}（點 ${Math.max(1,n(r.bx))+Math.max(1,n(r.gy))} 份只算 ${Math.max(1,n(r.bx))} 份的錢）`,
+    bxgy:`買${Math.max(1,n(r.bq))>1?' '+r.bq+' 份':''}「${P(r.buy)}」，送「${P(r.get)}」${Math.max(1,n(r.gq))>1?' '+r.gq+' 份':''}`,
+    off:`消費${r.rep?'每':''}滿 $${n(r.min)}，現折 $${n(r.amt)}`,
+    special:`「${P(r.item)}」特價 $${n(r.price)}（原價 $${S(r.item)}）`,
+    second:`「${P(r.item)}」第二件 ${fmtPct(r.pct)}`,
+    combo:`「${P(r.a)}」＋「${P(r.b)}」組合價 $${n(r.price)}（省 $${S(r.a)+S(r.b)-n(r.price)}）`,
+    pct:`${n(r.min)?'消費滿 $'+n(r.min)+'，':''}全單 ${fmtPct(r.pct)}`,
+    addon:`消費滿 $${n(r.min)}，加 $${n(r.price)} 就能帶走「${P(r.item)}」（原價 $${S(r.item)}）`
+  }[r.type]||(r.name||'');
+  const c=[];
+  if(days.length&&days.length<7)c.push('每'+days.sort((a,b)=>((a+6)%7)-((b+6)%7)).map(d=>'週'+N[d]).join('、'));
+  if(r.t1&&r.t2)c.push(r.t1+'–'+r.t2);
+  if(r.ch==='online')c.push('限線上點餐');if(r.ch==='store')c.push('限現場點餐');
+  if(r.to)c.push('到 '+r.to.slice(5).replace('-','/')+' 止');
+  return T.ic+' '+t+(c.length?'（'+c.join('｜')+'）':'');
+}
+function annPromoBox(){
+  const L=Object.entries(PROMOS||{}).map(([id,r])=>({...r,id})).filter(r=>r.on).sort((a,b)=>(+a.o||0)-(+b.o||0));
+  if(!L.length)return `<div class="fm-sec"><div class="fm-title">🎉 優惠文案</div><div class="mu" style="font-size:13px">目前沒有啟用中的優惠。到「後台管理 → 🎉 優惠活動」啟用後，這裡會自動幫你寫好文案。</div></div>`;
+  const row=(k,txt,on)=>`<div class="fm-row" style="gap:8px;align-items:center"><input type="checkbox" class="anpc" data-k="${k}" ${on?'checked':''} style="width:20px;height:20px;min-width:20px;flex:0 0 20px;margin:0"><textarea id="anpt_${k}" rows="2" style="flex:1;background:var(--s2);color:var(--tx);border:1px solid var(--ln);border-radius:8px;padding:6px 8px;font:inherit;font-size:14px;resize:vertical">${esc(txt)}</textarea></div>`;
+  return `<div class="fm-sec"><div class="fm-title">🎉 優惠文案（勾選後加入公告，文字可以先改）</div>
+   ${L.map(r=>row(r.id,promoCopy(r),true)).join('')}
+   ${row('_tail','✨ 優惠結帳時自動折抵，不用出示、不用輸入代碼',true)}
+   <div class="fm-row" style="gap:6px;flex-wrap:wrap;margin-top:6px">
+    <button class="chip" style="background:var(--ac);color:#1a1204;font-weight:800" onclick="annAddPromo('pop')">⬆ 加到公告內容</button>
+    <button class="chip" onclick="annAddPromo('bar')">⬆ 加到跑馬燈</button>
+    <button class="chip" onclick="annAddPromo('new')">📝 公告改成只放優惠</button>
+   </div>
+   <div class="mu" style="font-size:12.5px">加進去之後，上面的公告內容、跑馬燈都還可以自己修改；確認好再按「儲存」。</div></div>`;
+}
+function annAddPromo(where){
+  const lines=[...document.querySelectorAll('.anpc:checked')].map(x=>($('anpt_'+x.dataset.k)||{}).value||'').map(v=>v.trim()).filter(Boolean);
+  if(!lines.length){alert('請先勾選要加入的優惠文案');return}
+  if(where==='bar'){
+    const el=$('anBarTx'),add=lines.filter(l=>!l.startsWith('✨')).join('　｜　');
+    el.value=(el.value.trim()?el.value.trim()+'　｜　':'')+add;$('anBarOn').checked=true;el.focus();
+    toast('已加到跑馬燈，確認後按「儲存」');return;
+  }
+  const el=$('anPopTx'),block=lines.join('\n');
+  if(where==='new'){el.value=block;const ti=$('anPopTi');if(!ti.value.trim()||confirm('標題要改成「🎉 本店優惠活動」嗎？\n（按「取消」保留原本的標題）'))ti.value='🎉 本店優惠活動'}
+  else el.value=(el.value.trim()?el.value.trim()+'\n\n':'')+'🎉 本店優惠\n'+block;
+  $('anPopOn').checked=true;el.focus();el.scrollTop=el.scrollHeight;
+  toast('已加到公告內容，確認後按「儲存」');
 }
 async function saveNoticeSettings(){
   const v={bar:{on:$('anBarOn').checked,text:$('anBarTx').value.trim()},
