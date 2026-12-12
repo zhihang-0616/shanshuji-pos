@@ -2356,7 +2356,9 @@ function promoCostOf(id){
   const hit=rows.find(([k])=>(GR.meta[k]||{}).mid===id)||rows.find(([,n])=>n===it.name);
   if(!hit)return null;
   const c=ctCalc(hit[0],hit[1],window._pcIdx);
-  return c.cps>0?Math.round(c.cps*10)/10:null;
+  if(c.cps>0)return Math.round(c.cps*10)/10;
+  if(c.mode==='u'&&c.U&&c.U.p>0)return Math.round(c.U.p*10)/10;    // 只記買價：每隻／每份的買價就是每份成本
+  return null;
 }
 function promoStats(){
   const os=Object.values(typeof ORDERS==='object'&&ORDERS||{}).filter(o=>o&&o.status!=='cancelled'&&+o.total>0);
@@ -2370,12 +2372,12 @@ const pc=v=>Math.round(v*1000)/10+'%';
 function promoEval(r){
   if(!GR.ok)return null;
   const C=promoCostOf,S=pPrice,st=promoStats(),n=v=>+v||0;
-  const miss=id=>({t:`成本計算表找不到「${pName(id)}」的成本`,bad:true});
+  const miss=id=>null;     // 找不到成本：建議區已經會提醒，這裡不重複
+  if((r.type==='special'||r.type==='combo'||r.type==='addon')&&(r.price===''||r.price==null))return null;
   if(r.type==='addon'){const c=C(r.item);if(c==null)return miss(r.item);const g=S(r.item)-n(r.price);return{t:`加購價 $${n(r.price)}／成本 $${c}：${n(r.price)>=c?'每份賺 $'+Math.round((n(r.price)-c)*10)/10:'每份虧 $'+Math.round((c-n(r.price))*10)/10}，讓利 $${g} 占門檻 ${n(r.min)?pc(g/n(r.min)):'—'}`,bad:n(r.price)<c||(n(r.min)&&g/n(r.min)>0.1)}}
   if(r.type==='gift'){const c=C(r.gift);if(c==null)return miss(r.gift);const q=Math.max(1,n(r.gq));return{t:`贈品成本 $${Math.round(c*q*10)/10}，占門檻 ${n(r.min)?pc(c*q/n(r.min)):'—'}`,bad:n(r.min)&&c*q/n(r.min)>0.1}}
   if(r.type==='off'){const M=n(r.min),A=n(r.amt);if(!M)return null;return{t:`折 $${A} 占門檻 ${pc(A/M)}，折後成本率約 ${pc(M*st.rate/(M-A))}`,bad:A/M>0.1}}
   if(r.type==='pct'){const p=n(r.pct)/100;if(!p)return null;return{t:`打折後成本率約 ${pc(st.rate/p)}（平常約 ${pc(st.rate)}）`,bad:st.rate/p>st.rate+0.081}}
-  if((r.type==='special'||r.type==='combo'||r.type==='addon')&&(r.price===''||r.price==null))return null;
   if(r.type==='special'){const c=C(r.item);if(c==null)return miss(r.item);return{t:`特價 $${n(r.price)}／成本 $${c}：成本率 ${n(r.price)?pc(c/n(r.price)):'—'}（原價時 ${pc(c/S(r.item))}）`,bad:!n(r.price)||c/n(r.price)>0.5}}
   if(r.type==='second'){const c=C(r.item);if(c==null)return miss(r.item);const s2=S(r.item)*(r.pct===''||r.pct==null?100:n(r.pct))/100;return{t:`第二件 $${Math.round(s2)}／成本 $${c}：兩份成本率 ${pc(2*c/(S(r.item)+s2))}`,bad:s2<c||2*c/(S(r.item)+s2)>0.5}}
   if(r.type==='combo'){const a=C(r.a),b=C(r.b);if(a==null)return miss(r.a);if(b==null)return miss(r.b);return{t:`組合價 $${n(r.price)}／成本 $${Math.round((a+b)*10)/10}：成本率 ${n(r.price)?pc((a+b)/n(r.price)):'—'}`,bad:!n(r.price)||(a+b)/n(r.price)>0.5}}
