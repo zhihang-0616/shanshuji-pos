@@ -2266,7 +2266,8 @@ function cdSettingsSave(){const c=cdCfg();c.on=$('cdOn').checked;c.auto=$('cdAut
 let PROMOS={};
 const PROMO_TYPES={
   gift:{n:'滿額送贈品',ic:'🎁',tip:'消費滿多少，自動送一份指定品項（贈品 $0 會自動加入訂單）'},
-  bxgy:{n:'買 A 送 B',ic:'🎉',tip:'每買幾份 A，就送幾份 B（A 和 B 可以一樣，例如買 2 送 1）'},
+  bxg:{n:'買 X 送 X',ic:'🎊',tip:'同一個品項買幾份送幾份，例如買一送一、買二送一（客人點 3 份，只算 2 份的錢；送的那份用最便宜的價格算）'},
+  bxgy:{n:'買 A 送 B',ic:'🎉',tip:'每買幾份 A，就送幾份 B（B 會自動加入訂單，$0）'},
   off:{n:'滿額折抵',ic:'💵',tip:'消費滿多少，折抵固定金額（可設定「每滿」累計）'},
   special:{n:'指定品項特價',ic:'🏷️',tip:'指定品項用特價販售'},
   second:{n:'第二件折扣',ic:'✌️',tip:'同一品項第二份打折，例如第二件 6 折、第二件半價'},
@@ -2310,6 +2311,10 @@ function promoCalc(items,ch,t){
     else if(r.type==='combo'){const qa=qOf(r.a),qb=qOf(r.b),n=r.a===r.b?Math.floor(qa/2):Math.min(qa,qb);
       if(n)add(r,n*Math.max(0,minP(r.a)+minP(r.b)-(+r.price||0)),`${pName(r.a)}＋${pName(r.b)} 組合價 $${r.price}`);
       else if(qa&&!qb)out.hk.push({t:`加點「${pName(r.b)}」，組合價只要 $${r.price}`,g:1e6});else if(qb&&!qa)out.hk.push({t:`加點「${pName(r.a)}」，組合價只要 $${r.price}`,g:1e6})}
+    else if(r.type==='bxg'){const X=Math.max(1,+r.bx||1),Y=Math.max(1,+r.gy||1),G=X+Y,q=qOf(r.item),lim=+r.lim||0;
+      let free=Math.floor(q/G)*Y;if(lim>0)free=Math.min(free,lim);
+      if(free)add(r,free*minP(r.item),`${pName(r.item)} 買${cnN(X)}送${cnN(Y)}`);
+      const rem=q%G;if(q&&rem&&!(lim>0&&free>=lim))out.hk.push({t:`「${pName(r.item)}」買${cnN(X)}送${cnN(Y)}：再點 ${G-rem} 份，${G} 份只算 ${X} 份的錢`,g:1e6-1})}
     else if(r.type==='bxgy'){const q=qOf(r.buy),bq=Math.max(1,+r.bq||1),n=Math.floor(q/bq);if(n)gift(r,r.get,n*Math.max(1,+r.gq||1));else if(q)out.hk.push({t:`再點 ${bq-q} 份「${pName(r.buy)}」，送「${pName(r.get)}」`,g:1e6})}
   });
   // 第二階段：滿額類（用扣掉品項優惠後的金額計算）
@@ -2338,6 +2343,7 @@ function promoCalc(items,ch,t){
   out.net=sub-out.disc;
   return out;
 }
+const cnN=n=>{n=+n||0;return n>=1&&n<=10?'一二三四五六七八九十'[n-1]:String(n)};
 const fmtPct=p=>{p=(p===''||p==null||isNaN(+p))?100:+p;if(p===0)return'免費';if(p===50)return'半價';const z=p%10===0?p/10:p;return z+' 折'};
 const promoCh=()=>isAdmin?'store':'online';
 const promoGiftItems=P=>P.gifts.map(g=>({id:'gift_'+g.id,name:g.name+'（贈品）',price:0,qty:g.qty,gift:true,promo:g.promo}));
@@ -2381,6 +2387,7 @@ function promoEval(r){
   if(r.type==='special'){const c=C(r.item);if(c==null)return miss(r.item);return{t:`特價 $${n(r.price)}／成本 $${c}：成本率 ${n(r.price)?pc(c/n(r.price)):'—'}（原價時 ${pc(c/S(r.item))}）`,bad:!n(r.price)||c/n(r.price)>0.5}}
   if(r.type==='second'){const c=C(r.item);if(c==null)return miss(r.item);const s2=S(r.item)*(r.pct===''||r.pct==null?100:n(r.pct))/100;return{t:`第二件 $${Math.round(s2)}／成本 $${c}：兩份成本率 ${pc(2*c/(S(r.item)+s2))}`,bad:s2<c||2*c/(S(r.item)+s2)>0.5}}
   if(r.type==='combo'){const a=C(r.a),b=C(r.b);if(a==null)return miss(r.a);if(b==null)return miss(r.b);return{t:`組合價 $${n(r.price)}／成本 $${Math.round((a+b)*10)/10}：成本率 ${n(r.price)?pc((a+b)/n(r.price)):'—'}`,bad:!n(r.price)||(a+b)/n(r.price)>0.5}}
+  if(r.type==='bxg'){const c=C(r.item);if(c==null)return miss(r.item);const X=Math.max(1,n(r.bx)),Y=Math.max(1,n(r.gy)),rt=(X+Y)*c/(X*S(r.item));return{t:`點 ${X+Y} 份成本 $${Math.round((X+Y)*c*10)/10}／收 $${X*S(r.item)}：成本率 ${pc(rt)}`,bad:rt>0.5}}
   if(r.type==='bxgy'){const a=C(r.buy),b=C(r.get);if(a==null)return miss(r.buy);if(b==null)return miss(r.get);const bq=Math.max(1,n(r.bq)),gq=Math.max(1,n(r.gq));return{t:`這組成本 $${Math.round((a*bq+b*gq)*10)/10}／收 $${S(r.buy)*bq}：成本率 ${pc((a*bq+b*gq)/(S(r.buy)*bq))}`,bad:(a*bq+b*gq)/(S(r.buy)*bq)>0.5}}
   return null;
 }
@@ -2409,6 +2416,9 @@ function promoAdvice(r){
   if(r.type==='combo'){const a=C(r.a),b=C(r.b),s=S(r.a)+S(r.b);if(a==null)return nc(r.a);if(b==null)return nc(r.b);
     let P=Math.max(c5((a+b)/0.45),s-Math.max(5,f5(s*0.15)));if(P>=s)P=s-5;
     return{t:`兩樣成本合計 $${Math.round((a+b)*10)/10}、原價合計 $${s}。建議<b>組合價 $${P}</b>（便宜 $${s-P}），成本率 ${pc((a+b)/P)}。`,set:{price:P}}}
+  if(r.type==='bxg'){const c=C(r.item),s=S(r.item);if(c==null)return nc(r.item);const Y=Math.max(1,n(r.gy));
+    let X=1;while(X<6&&(X+Y)*c/(X*s)>0.5)X++;const rt=(X+Y)*c/(X*s);
+    return{t:`「${pName(r.item)}」成本 $${c}、原價 $${s}（成本率 ${pc(c/s)}）。建議<b>買${cnN(X)}送${cnN(Y)}</b>，${X+Y} 份成本率 ${pc(rt)}${rt>0.5?'（⚠ 這個品項成本率偏高，買 X 送 X 都會超過 50%，建議改用「第二件折扣」或「加價購」）':'（控制在 50% 以內）'}。${c/s<=0.25&&X>1?'<br>這個品項成本很低，想更吸睛也可以做買一送一（成本率 '+pc(2*c/s)+'）。':''}`,set:{bx:X}}}
   if(r.type==='bxgy'){const a=C(r.buy),b=C(r.get),s=S(r.buy);if(a==null)return nc(r.buy);if(b==null)return nc(r.get);const gq=Math.max(1,n(r.gq));
     let k=1;while(k<5&&(a*k+b*gq)/(s*k)>0.5)k++;
     return{t:`「${pName(r.buy)}」成本 $${a}、原價 $${s}；送的「${pName(r.get)}」成本 $${b}。建議<b>每買 ${k} 份送 ${gq} 份</b>，這組成本率 ${pc((a*k+b*gq)/(s*k))}（控制在 50% 以內）。`,set:{bq:k}}}
@@ -2442,6 +2452,7 @@ function renderPromoZone(onlyGrid){
       if(r.type==='gift')bt=`<div class="pc">贈品：${esc(pName(r.gift))} ×${Math.max(1,+r.gq||1)}</div>`;
     }else if(r.type==='special'){bt=`<div class="pc">原價 $${pPrice(r.item)} → 特價 <b style="color:var(--ac2)">$${r.price}</b></div><div class="pb">${btn(r.item,'＋ 立即加點')}</div>`}
     else if(r.type==='second'){bt=`<div class="pb">${btn(r.item,'＋ 加點「'+esc(pName(r.item))+'」')}</div>`}
+    else if(r.type==='bxg'){const X=Math.max(1,+r.bx||1),Y=Math.max(1,+r.gy||1);bt=`<div class="pc">點 ${X+Y} 份「${esc(pName(r.item))}」只算 ${X} 份的錢${+r.lim>0?`（每張單最多送 ${r.lim} 份）`:''}</div><div class="pb">${btn(r.item,'＋ 加點「'+esc(pName(r.item))+'」')}</div>`;if(ok)st='<div class="ps ok">✅ 已套用</div>'}
     else if(r.type==='bxgy'){bt=`<div class="pb">${btn(r.buy,'＋ 加點「'+esc(pName(r.buy))+'」')}</div>`}
     else if(r.type==='addon'){const base=net-Math.min(cart.filter(x=>baseId(x.id)===r.item).reduce((a,x)=>a+x.qty,0),Math.max(1,+r.lim||1))*pPrice(r.item);
       bt=`<div class="pc">原價 $${pPrice(r.item)} → 加購價 <b style="color:var(--ac2)">$${r.price}</b>（每張單限 ${Math.max(1,+r.lim||1)} 份）</div><div class="pb">${btn(r.item,'＋ 加購「'+esc(pName(r.item))+'」')}</div>`;
@@ -2489,7 +2500,7 @@ function promoCond(r){
 }
 function promoNew(type){
   const it=promoItems(),f=it[0]?it[0].id:'';
-  PE={id:null,r:{type,on:true,name:'',ch:'all',days:[],from:'',to:'',t1:'',t2:'',min:type==='pct'?0:200,amt:20,rep:false,gift:f,gq:1,buy:f,bq:1,get:f,gq2:1,item:f,price:'',pct:type==='pct'?90:50,a:f,b:f,lim:1}};
+  PE={id:null,r:{type,on:true,name:'',ch:'all',days:[],from:'',to:'',t1:'',t2:'',min:type==='pct'?0:200,amt:20,rep:false,gift:f,gq:1,buy:f,bq:1,get:f,gq2:1,item:f,price:'',pct:type==='pct'?90:50,a:f,b:f,lim:type==='bxg'?0:1,bx:1,gy:1}};
   renderPromoEdit();
 }
 function promoEdit(id){const r=PROMOS[id];if(!r)return;PE={id,r:{ch:'all',days:[],...JSON.parse(JSON.stringify(r))}};PE.r.days=(Array.isArray(PE.r.days)?PE.r.days:Object.values(PE.r.days||{})).map(Number);renderPromoEdit()}
@@ -2497,7 +2508,7 @@ function promoAutoName(r){
   const p=v=>'$'+(+v||0);
   return{gift:`滿 ${p(r.min)} 送 ${pName(r.gift)}${+r.gq>1?' ×'+r.gq:''}`,bxgy:r.buy===r.get?`${pName(r.buy)} 買 ${r.bq} 送 ${r.gq}`:`買 ${pName(r.buy)}${+r.bq>1?' ×'+r.bq:''} 送 ${pName(r.get)}${+r.gq>1?' ×'+r.gq:''}`,
     off:`${r.rep?'每':''}滿 ${p(r.min)} 折 ${p(r.amt)}`,special:`${pName(r.item)} 特價 ${p(r.price)}`,second:`${pName(r.item)} 第二件 ${fmtPct(r.pct)}`,
-    combo:`${pName(r.a)}＋${pName(r.b)} 組合價 ${p(r.price)}`,addon:`滿 ${p(r.min)} 加 ${p(r.price)} 換購 ${pName(r.item)}`,pct:`${+r.min?'滿 '+p(r.min)+' ':''}全單 ${fmtPct(r.pct)}`}[r.type]||'優惠';
+    combo:`${pName(r.a)}＋${pName(r.b)} 組合價 ${p(r.price)}`,addon:`滿 ${p(r.min)} 加 ${p(r.price)} 換購 ${pName(r.item)}`,bxg:`${pName(r.item)} 買${cnN(r.bx||1)}送${cnN(r.gy||1)}`,pct:`${+r.min?'滿 '+p(r.min)+' ':''}全單 ${fmtPct(r.pct)}`}[r.type]||'優惠';
 }
 function renderPromoEdit(){
   const r=PE.r,T=PROMO_TYPES[r.type],N='日一二三四五六',its=promoItems();
@@ -2512,6 +2523,8 @@ function renderPromoEdit(){
   if(r.type==='second')body=R('品項',sel('item'))+R('第二件',num('pct','50',80)+`%<span class="mu">（付原價的幾 %：50＝半價、60＝6 折、0＝免費）</span>`);
   if(r.type==='combo')body=R('品項 A',sel('a'))+R('品項 B',sel('b'))+R('組合價',num('price','')+`元<span class="mu">（原價合計 $${pPrice(r.a)+pPrice(r.b)}）</span>`);
   if(r.type==='pct')body=R('消費滿',num('min','0')+'元<span class="mu">（0＝不限金額）</span>')+R('打折',num('pct','90',80)+`%<span class="mu">（90＝9 折、85＝85 折）</span>`);
+  if(r.type==='bxg')body=R('品項',sel('item'))+R('快速選',`<div class="chips">${[[1,1],[2,1],[3,1],[4,1],[2,2]].map(([x,y])=>`<button class="chip sm${+r.bx===x&&+r.gy===y?' on':''}" onclick="PE.r.bx=${x};PE.r.gy=${y};renderPromoEdit()">買${cnN(x)}送${cnN(y)}</button>`).join('')}</div>`)
+    +R('買',num('bx','1',70)+'份')+R('送',num('gy','1',70)+'份<span class="mu">（同品項，免費）</span>')+R('每單最多送',num('lim','0',70)+'份<span class="mu">（0＝不限）</span>');
   if(r.type==='addon')body=R('消費滿',num('min','200')+'元<span class="mu">（不含加購品本身）</span>')+R('加購品項',sel('item'))+R('加購價',num('price','')+`元<span class="mu">（原價 $${pPrice(r.item)}）</span>`)+R('每單限購',num('lim','1',70)+'份');
   body+=promoAdviceHtml(r);
   const days=r.days||[];
@@ -2540,11 +2553,12 @@ async function promoSave(){
     if(r.type==='second'){need(r.pct!==''&&n(r.pct)>=0&&n(r.pct)<100,'第二件請輸入 0～99（50＝半價）')}
     if(r.type==='combo'){need(n(r.price)>0,'請輸入組合價');need(n(r.price)<pPrice(r.a)+pPrice(r.b),'組合價要低於原價合計 $'+(pPrice(r.a)+pPrice(r.b)))}
     if(r.type==='pct'){need(n(r.pct)>0&&n(r.pct)<100,'打折請輸入 1～99（90＝9 折）')}
+    if(r.type==='bxg'){need(Number.isInteger(n(r.bx))&&n(r.bx)>=1&&Number.isInteger(n(r.gy))&&n(r.gy)>=1,'「買」和「送」請輸入 1 以上的整數');need(n(r.lim)>=0,'每單最多送請輸入 0 以上')}
     if(r.type==='addon'){need(n(r.min)>0,'請輸入「消費滿」的金額');need(r.price!==''&&n(r.price)>=0,'請輸入加購價');need(n(r.price)<pPrice(r.item),'加購價要低於原價 $'+pPrice(r.item))}
     if(r.from&&r.to)need(r.from<=r.to,'結束日期不能早於開始日期');
     if((r.t1&&!r.t2)||(!r.t1&&r.t2))need(false,'時段要同時填開始和結束時間');
   }catch(e){return}
-  const keep={gift:['min','gift','gq'],bxgy:['buy','bq','get','gq'],off:['min','amt','rep'],special:['item','price'],second:['item','pct'],combo:['a','b','price'],pct:['min','pct'],addon:['min','item','price','lim']}[r.type];
+  const keep={gift:['min','gift','gq'],bxgy:['buy','bq','get','gq'],off:['min','amt','rep'],special:['item','price'],second:['item','pct'],combo:['a','b','price'],pct:['min','pct'],addon:['min','item','price','lim'],bxg:['item','bx','gy','lim']}[r.type];
   const rec={type:r.type,on:PE.id?!!r.on:true,name:(r.name||'').trim()||promoAutoName(r),ch:r.ch||'all',days:r.days||[],from:r.from||'',to:r.to||'',t1:r.t1||'',t2:r.t2||'',o:r.o||Date.now(),at:svNow(),by:whoAmI()};
   keep.forEach(k=>rec[k]=k==='rep'?!!r[k]:(['gift','buy','get','item','a','b'].includes(k)?r[k]:(+r[k]||0)));
   try{
