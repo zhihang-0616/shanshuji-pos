@@ -51,6 +51,8 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 }
 @keyframes navnudge{0%,100%{transform:translateX(0)}50%{transform:translateX(-4px)}}
 @media(prefers-reduced-motion:reduce){.navarr.r{animation:none}}
+@keyframes swl{from{opacity:.2;transform:translateX(40px)}to{opacity:1;transform:none}}
+@keyframes swr{from{opacity:.2;transform:translateX(-40px)}to{opacity:1;transform:none}}
 .nv{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:12px 6px;border-radius:8px;text-align:center;color:var(--mu);border:1px solid transparent;transition:.15s}
 .nv i{font-style:normal;font-size:24px}.nv b{font-size:14px}.nv small{font-size:11px;opacity:.8;min-height:14px}
 .nv:hover{background:var(--s2);color:var(--tx)}
@@ -305,7 +307,9 @@ input[type=time],input[type=datetime-local]{color-scheme:dark}
 ::-webkit-scrollbar{width:8px}::-webkit-scrollbar-thumb{background:var(--ln);border-radius:4px}
 @media(max-width:900px){
  body{overflow:auto;height:auto}.main{grid-template-columns:1fr;display:flex;flex-direction:column}
- .nav{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:2px solid var(--ln);padding:8px}.nv{flex:0 0 auto;min-width:92px;padding:8px 10px}.nv small{display:none}
+ .nav{flex-direction:row;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scrollbar-width:none;border-right:0;border-bottom:2px solid var(--ln);padding:8px}
+ .nav::-webkit-scrollbar{display:none}
+ #grid.swl{animation:swl .22s ease}#grid.swr{animation:swr .22s ease}.nv{flex:0 0 auto;min-width:92px;padding:8px 10px}.nv small{display:none}
  .grid{max-height:none;overflow:visible;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));padding:12px 14px}
  .cart{border-left:0;border-top:2px solid var(--ln);position:sticky;bottom:0;max-height:55vh}
  .top{padding:10px 14px;flex-wrap:wrap}.clock{font-size:12px}
@@ -845,6 +849,25 @@ function navHint(){
   w.classList.toggle('hl',n.scrollLeft>8);
   w.classList.toggle('hr',n.scrollLeft+n.clientWidth<n.scrollWidth-8);
 }
+/* 手機：在菜單區左右滑，就切換到上一個／下一個分類（和按分類一樣） */
+function navTabs(){const L=[];if(pzList().length)L.push('pz');MENU.forEach((c,i)=>{if(catVisible(i))L.push(i)});return L}
+function navSwipe(dir){
+  if(sqNorm(MQ)!=='')return;
+  const L=navTabs(),curK=PZ?'pz':cur,k=L.indexOf(curK),nk=L[k+dir];
+  if(nk===undefined){toast(dir>0?'已經是最後一個分類':'已經是第一個分類');return}
+  if(nk==='pz')PZ=true;else{PZ=false;cur=nk}
+  renderNav();renderGrid();
+  const g=$('grid');g.classList.remove('swl','swr');void g.offsetWidth;g.classList.add(dir>0?'swl':'swr');
+  setTimeout(()=>{const on=$('nav').querySelector('.nv.on');if(on)on.scrollIntoView({behavior:'smooth',inline:'center',block:'nearest'})},40);
+  const nv=$('navw')||$('nav'),top=nv.getBoundingClientRect().top;if(top<0)scrollBy({top:top-4,behavior:'smooth'});
+}
+(function(){
+  let sx=0,sy=0,st=0,on=false;
+  const pane=document.querySelector('.pane');if(!pane)return;
+  pane.addEventListener('touchstart',e=>{if(innerWidth>900||e.touches.length!==1||$('modal').classList.contains('open')){on=false;return}const t=e.touches[0];sx=t.clientX;sy=t.clientY;st=Date.now();on=!(e.target.closest&&e.target.closest('input,textarea,select,.msq'))},{passive:true});
+  pane.addEventListener('touchend',e=>{if(!on)return;on=false;const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;
+    if(Date.now()-st<700&&Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*1.8)navSwipe(dx<0?1:-1)},{passive:true});
+})();
 function navGo(d){const n=$('nav');n.scrollBy({left:d*Math.max(160,n.clientWidth*0.6),behavior:'smooth'})}
 addEventListener('resize',()=>navHint());
 function renderNav(){
