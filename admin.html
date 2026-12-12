@@ -450,6 +450,8 @@ const soldTag=v=>typeof v==='string'?'（當日）':'（無期限）';
 function fbReady(){
   FB.onValue(FB.ref(FB.db,'.info/serverTimeOffset'),sn=>{SV_OFF=+sn.val()||0;updateStatusDisplay()});
   FB.onValue(FB.ref(FB.db,'menu/cfg'),sn=>applyMenu(sn.val()));
+  FB.onValue(FB.ref(FB.db,'menu/hours'),sn=>{HOURS=sn.val()||null;updateStatusDisplay()});
+  FB.onValue(FB.ref(FB.db,'menu/promos'),sn=>{PROMOS=sn.val()||{};renderCart()});
   FB.onValue(FB.ref(FB.db,'shop/ovr'),sn=>{SHOP.ovr=sn.val();updateStatusDisplay()});
   FB.onValue(FB.ref(FB.db,'shop/vac'),sn=>{SHOP.vac=sn.val();updateStatusDisplay()});
   FB.onValue(FB.ref(FB.db,'shop/wait'),sn=>{SHOP.wait=sn.val();updateStatusDisplay()});
@@ -480,17 +482,51 @@ function saveSold(){
 
 /* ===== 營業時間：週一至週四 17:30–24:00、週五六 17:30–02:00（次日）、週日公休；店家可手動提早開店／提早打烊／備料／臨時休假 ===== */
 const TZ=28800000,DAYMS=86400000,WEEKMS=604800000;
-const SCHED_TXT='週一至週四 17:30–24:00｜週五、週六 17:30–02:00｜週日公休｜營業日 16:30 起備料中（可先預訂）';
+/* 營業時間改成在後台設定（存在 menu/hours）；還沒設定前，沿用原本的時間 */
+const HOURS_DEF={d:{0:{off:true,o:'17:30',c:'24:00'},1:{o:'17:30',c:'24:00'},2:{o:'17:30',c:'24:00'},3:{o:'17:30',c:'24:00'},4:{o:'17:30',c:'24:00'},5:{o:'17:30',c:'02:00'},6:{o:'17:30',c:'02:00'}},prep:60,pick:10};
+let HOURS=null;
+const hcfg=()=>HOURS&&HOURS.d?HOURS:HOURS_DEF;
+const hm2m=v=>{const m=/^(\d{1,2}):?(\d{2})$/.exec(String(v||'').trim());if(!m)return NaN;const h=+m[1],mi=+m[2];return(mi>59||h>24||(h===24&&mi))?NaN:h*60+mi};
+const m2hm=m=>{m=((m%1440)+1440)%1440;return p2t(Math.floor(m/60))+':'+p2t(m%60)};
+function p2t(n){return String(n).padStart(2,'0')}
+/* 算出一週內的營業區段（以週日 00:00 起算的毫秒）；prep=true 時把開店前的備料時間也算進去 */
+function hourWins(cfg,prep){
+  const W=[],P=prep?(+cfg.prep||0):0;
+  for(let d=0;d<7;d++){
+    const x=(cfg.d||{})[d]||{};if(x.off)continue;
+    const o=hm2m(x.o);let c=hm2m(x.c);if(isNaN(o)||isNaN(c))continue;
+    if(c<=o)c+=1440;                                    // 打烊時間比開店早＝營業到隔天
+    let a=(d*1440+o-P)*60000,b=(d*1440+c)*60000;
+    if(a<0){W.push([a+WEEKMS,WEEKMS]);a=0}
+    if(b>WEEKMS){W.push([0,b-WEEKMS]);b=WEEKMS}
+    W.push([a,b]);
+  }
+  return W;
+}
+const wmOf=t=>(t+TZ+4*DAYMS)%WEEKMS;
+function schedTxt(){
+  const c=hcfg(),N='日一二三四五六',ord=[1,2,3,4,5,6,0],key=d=>{const x=c.d[d]||{};return x.off?'off':x.o+'–'+x.c};
+  const groups=[];ord.forEach(d=>{const k=key(d),g=groups[groups.length-1];if(g&&g.k===k)g.ds.push(d);else groups.push({k,ds:[d]})});
+  const nm=ds=>ds.length>2?`週${N[ds[0]]}至週${N[ds[ds.length-1]]}`:ds.map(d=>'週'+N[d]).join('、');
+  const parts=groups.filter(g=>g.k!=='off').map(g=>`${nm(g.ds)} ${g.k}`);
+  const off=groups.filter(g=>g.k==='off').flatMap(g=>g.ds);
+  if(off.length)parts.push(off.map(d=>'週'+N[d]).join('、')+'公休');
+  if(+c.prep)parts.push(`開店前 ${c.prep} 分鐘起備料中（可先預訂）`);
+  return parts.join('｜');
+}
 let SHOP={ovr:null,vac:null,wait:null},SV_OFF=0;
 const svNow=()=>Date.now()+SV_OFF;
 const twHM=ms=>{const m=Math.floor(((ms+TZ)%DAYMS)/60000);return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};   // 一律顯示台灣時間（24 小時制）
-function schedOpenAt(t){      // 與 Firebase 規則使用同一組算式（台灣時間 UTC+8）
-  const L=t+TZ,DM=L%DAYMS,WM=(L+4*DAYMS)%WEEKMS;     // DM：當天第幾毫秒；WM：本週（週日 00:00 起算）第幾毫秒
-  return (WM>=DAYMS&&DM>=63000000)||(DM<7200000&&(WM>=6*DAYMS||WM<DAYMS));
+function schedOpenAt(t){      // 依後台設定的營業時間（台灣時間 UTC+8）；Firebase 規則用同一組區段
+  const WM=wmOf(t);return hourWins(hcfg(),false).some(([a,b])=>WM>=a&&WM<b);
 }
-function prepWinAt(t){        // 週一～週六 16:30–17:30：預定備料時段（客人可預訂）
-  const L=t+TZ,DM=L%DAYMS,WM=(L+4*DAYMS)%WEEKMS;
-  return WM>=DAYMS&&DM>=59400000&&DM<63000000;
+function prepWinAt(t){        // 開店前的備料時段（客人可預訂）
+  if(schedOpenAt(t))return false;
+  const WM=wmOf(t);return hourWins(hcfg(),true).some(([a,b])=>WM>=a&&WM<b);
+}
+function nextOpenAt(t){       // 下一次開店的時間（最多往後找 8 天）
+  const WM=wmOf(t),W=hourWins(hcfg(),false).map(([a])=>a).sort((x,y)=>x-y);if(!W.length)return null;
+  const nx=W.find(a=>a>WM);return t+((nx!=null?nx:W[0]+WEEKMS)-WM);
 }
 function nextChange(t){
   const base=schedOpenAt(t);let m=Math.floor(t/60000)*60000+60000;
@@ -519,7 +555,7 @@ function updateStatusDisplay(){
   $('statusDot').style.background=c;$('statusDot').style.boxShadow='0 0 8px '+c;
   const bn=$('banner'),v=SHOP.vac&&+SHOP.vac.to>svNow()&&+SHOP.vac.from<=svNow()?SHOP.vac:null;
   const back=v?`　臨時休假至 ${dayLabel(bizDay(+v.to-1)).slice(5,10)}`:'';
-  if(s==='休息中'){bn.className='bn-rest';bn.textContent=isAdmin?`目前狀態：休息中（${st.why}；客人無法點餐，店家仍可下單）`:`🔴 目前休息中，暫停接單${back}　營業時間：${SCHED_TXT}`}
+  if(s==='休息中'){bn.className='bn-rest';bn.textContent=isAdmin?`目前狀態：休息中（${st.why}；客人無法點餐，店家仍可下單）`:`🔴 目前休息中，暫停接單${back}　營業時間：${schedTxt()}`}
   else if(s==='備料中'){
     const left=Math.max(1,Math.ceil((st.until-svNow())/60000));
     bn.className='bn-prep';
@@ -576,7 +612,7 @@ function openStatusSelector(){
   const b=(label,on,click)=>`<button class="opt-btn ${on?'selected':''}" onclick="${click}">${label}${on?'　✓ 目前':''}</button>`;
   $('mBox').className='m-box';
   $('mBox').innerHTML=`<h3>營業狀態</h3>
-   <div class="modal-tip" style="text-align:left">目前：<b>${st.s}</b>　${st.why}${st.until?`（至 ${twHM(st.until)}）`:''}<br>營業時間：${SCHED_TXT}<br>${vac?`臨時休假：${dayLabel(bizDay(+SHOP.vac.from)).slice(0,10)} 至 ${dayLabel(bizDay(+SHOP.vac.to-1)).slice(0,10)}<br>`:''}到了營業時間會自動變成營業中，打烊時間到了會自動變成休息中；你也可以隨時手動切換，到下一個營業時段會自動恢復。</div>
+   <div class="modal-tip" style="text-align:left">目前：<b>${st.s}</b>　${st.why}${st.until?`（至 ${twHM(st.until)}）`:''}<br>營業時間：${schedTxt()}<br>${vac?`臨時休假：${dayLabel(bizDay(+SHOP.vac.from)).slice(0,10)} 至 ${dayLabel(bizDay(+SHOP.vac.to-1)).slice(0,10)}<br>`:''}到了營業時間會自動變成營業中，打烊時間到了會自動變成休息中；你也可以隨時手動切換，到下一個營業時段會自動恢復。</div>
    <div class="opt-list">
     ${b('🟢 營業中',st.s==='營業中',"setState('open')")}
     ${b('🔴 休息中',st.s==='休息中',"setState('closed')")}
@@ -589,6 +625,50 @@ function openStatusSelector(){
     <div class="fm-row" style="margin-top:6px"><input id="waitIn" type="number" inputmode="numeric" min="1" max="180" placeholder="手動分鐘，例如 40"><button class="chip sm" onclick="setWaitManual()">手動設定</button><button class="chip sm" onclick="clearWaitManual()">取消顯示</button></div></div>
    <div class="m-btns"><button class="btn-cancel" onclick="closeModal()">關閉</button></div>`;
   $('modal').classList.add('open');
+}
+/* ===== 營業時間與公休日（後台設定，存在 menu/hours） ===== */
+let HS=null;
+function openHoursSettings(){
+  if(!isManager())return;
+  const c=hcfg();HS={d:{},prep:+c.prep||0,pick:+c.pick||0};
+  for(let d=0;d<7;d++){const x=c.d[d]||{};HS.d[d]={off:!!x.off,o:x.o||'17:30',c:x.c||'24:00'}}
+  viewingOrders=viewingStats=viewingTrack=false;$('mBox').className='m-box wide';renderHours();$('modal').classList.add('open');
+}
+function renderHours(){
+  const N='日一二三四五六';
+  $('mBox').innerHTML=meHead('⏰ 營業時間與公休日','openAdminPanel()')+`<div class="fm-sec">
+   <div class="modal-tip" style="text-align:left">設定每週的固定營業時間。打烊時間比開店時間早（例如 02:00），代表營業到<b>隔天</b>；營業到半夜 12 點請填 <b>24:00</b>。時間一律用 24 小時制，例如 17:30。<br>臨時休假（例如過年）請到「營業狀態 → 🌴 臨時休假」設定。</div>
+   ${[1,2,3,4,5,6,0].map(d=>{const x=HS.d[d];return`<div class="fm-row" style="gap:8px;flex-wrap:wrap">
+     <b style="width:52px">週${N[d]}</b>
+     <div class="chips" style="flex:0 0 auto;flex-wrap:nowrap"><button class="chip sm" style="white-space:nowrap${x.off?'':';background:var(--ac);color:#1a1204'}" onclick="HS.d[${d}].off=false;renderHours()">營業</button><button class="chip sm" style="white-space:nowrap${x.off?';background:var(--bad);color:#fff':''}" onclick="HS.d[${d}].off=true;renderHours()">公休</button></div>
+     ${x.off?'<span class="mu">公休日（客人無法線上點餐）</span>':`<input id="ho${d}" class="t24" style="width:84px;flex:0 0 84px" inputmode="numeric" maxlength="5" value="${esc(x.o)}" placeholder="17:30" onchange="HS.d[${d}].o=fmtHM(this.value);this.value=HS.d[${d}].o">
+     <span>到</span><input id="hc${d}" class="t24" style="width:84px;flex:0 0 84px" inputmode="numeric" maxlength="5" value="${esc(x.c)}" placeholder="24:00" onchange="HS.d[${d}].c=fmtHM(this.value);this.value=HS.d[${d}].c">
+     <span class="mu" style="font-size:12px">${hrNote(x)}</span>
+     <button class="chip sm" title="把這一天的時間套用到其他營業日" onclick="hsCopy(${d})">套用到其他營業日</button>`}
+   </div>`}).join('')}
+   <div class="fm-row" style="gap:8px;margin-top:10px"><b style="width:auto">開店前備料</b><input type="number" min="0" max="240" inputmode="numeric" style="width:90px;flex:0 0 90px;min-width:90px" value="${HS.prep}" onchange="HS.prep=Math.max(0,Math.min(240,parseInt(this.value)||0));renderHours()"><span class="mu">分鐘（這段時間顯示「備料中」，客人可以先預訂；0＝不開放）</span></div>
+   <div class="fm-row" style="gap:8px"><b style="width:auto">開店後最快取餐</b><input type="number" min="0" max="120" inputmode="numeric" style="width:90px;flex:0 0 90px;min-width:90px" value="${HS.pick}" onchange="HS.pick=Math.max(0,Math.min(120,parseInt(this.value)||0));renderHours()"><span class="mu">分鐘（例如 17:30 開店、填 10，客人最早只能選 17:40 取餐）</span></div>
+   <div class="modal-tip" style="text-align:left;margin-top:8px">預覽：${esc(hsTxt())}</div>
+  </div>
+  <div class="m-btns"><button class="btn-cancel" onclick="openAdminPanel()">返回</button><button class="btn-confirm" onclick="saveHours()">💾 儲存營業時間</button></div>`;
+}
+function fmtHM(v){const m=hm2m(v);return isNaN(m)?String(v||'').trim():(m===1440?'24:00':m2hm(m))}
+function hrNote(x){const o=hm2m(x.o),c=hm2m(x.c);if(isNaN(o)||isNaN(c))return '⚠ 時間格式不對';return c<=o?'（營業到隔天）':''}
+function hsCopy(d){const x=HS.d[d];for(let i=0;i<7;i++)if(i!==d&&!HS.d[i].off){HS.d[i].o=x.o;HS.d[i].c=x.c}renderHours();toast('已套用到其他營業日，記得按「儲存」',()=>{})}
+function hsTxt(){const keep=HOURS;HOURS={d:HS.d,prep:HS.prep,pick:HS.pick};const t=schedTxt();HOURS=keep;return t}
+async function saveHours(){
+  for(let d=0;d<7;d++){const x=HS.d[d];if(x.off)continue;
+    const o=hm2m(x.o),c=hm2m(x.c);
+    if(isNaN(o)||isNaN(c)){alert('週'+'日一二三四五六'[d]+' 的時間格式不對，請用 24 小時制，例如 17:30、24:00、02:00');return}
+    if(o===c){alert('週'+'日一二三四五六'[d]+' 的開店和打烊時間一樣，請確認');return}}
+  if([0,1,2,3,4,5,6].every(d=>HS.d[d].off)&&!confirm('七天都設成公休，客人會完全無法線上點餐，確定嗎？'))return;
+  const cfg={d:HS.d,prep:HS.prep,pick:HS.pick,at:svNow(),by:whoAmI()};
+  const W=hourWins(cfg,true);                           // 給 Firebase 規則用的區段（含備料時間），固定 8 格
+  if(W.length>8){alert('營業區段太多，無法儲存');return}
+  for(let i=0;i<8;i++)cfg['s'+i]=W[i]?{a:W[i][0],b:W[i][1]}:{a:0,b:0};
+  try{await FB.set(FB.ref(FB.db,'menu/hours'),cfg);HOURS=cfg;updateStatusDisplay();
+    logAct('營業時間',null,'',schedTxt());toast('✅ 營業時間已更新：'+schedTxt(),()=>{});openAdminPanel()}
+  catch(e){alert('儲存失敗：'+(e.code||e.message))}
 }
 async function setState(mode){
   const t=svNow(),st=curStatus(t);
@@ -690,7 +770,6 @@ function itemsMenu(){
    <div class="opt-list">
     <button class="opt-btn" onclick="closeModal();toggleSoldOutMode()">🔴 餐點管理（點品項標示售完）</button>
     <button class="opt-btn" onclick="openSoldOutListModal()">📋 售完品項（恢復販售）</button>
-    <button class="opt-btn" onclick="openStock()">📦 今日庫存（限量品項）</button>
    </div>
    <div class="m-btns"><button class="btn-cancel" onclick="closeModal()">關閉</button></div>`;
   $('modal').classList.add('open');
@@ -1200,9 +1279,10 @@ function renderCart(){
     return `<div class="pgh${i===curP?' cur':''}" onclick="selPerson(${i})"><span>👤 ${esc(plabel(i))}</span><span>$${sub}</span></div>`
       +(its.length?its.map(([x,j])=>row(x,j)).join(''):'<div class="hint" style="padding:8px">（尚未點餐）</div>');
   }).join('');
-  $('cl').innerHTML=h;
-  const n=cart.reduce((a,x)=>a+x.qty,0),t=cart.reduce((a,x)=>a+x.qty*x.price,0);
-  $('cnt').textContent=`共 ${n} 項`+(multi?`・正在幫「${plabel(curP)}」點餐`:'');$('tot').textContent='$'+t;$('go').disabled=!n||isClosed();
+  const PR=cart.length?promoCalc(cart,promoCh()):null;
+  $('cl').innerHTML=h+(PR&&(PR.lines.length||PR.gifts.length||PR.hints.length)?`<div style="padding:6px 10px;border-top:1px dashed var(--ln);margin-top:4px">${promoLinesHtml(PR)}</div>`:'');
+  const n=cart.reduce((a,x)=>a+x.qty,0),t=cart.reduce((a,x)=>a+x.qty*x.price,0)-(PR?PR.disc:0);
+  $('cnt').textContent=`共 ${n} 項`+(PR&&PR.disc?`・🎉 已省 $${PR.disc}`:'')+(PR&&PR.gifts.length?'・🎁 有贈品':'')+(multi?`・正在幫「${plabel(curP)}」點餐`:'');$('tot').textContent='$'+t;$('go').disabled=!n||isClosed();
 }
 function closeModal(){if(EDADD){EDADD=false;renderEdit();return}viewingOrders=viewingStats=viewingTrack=STKopen=false;$('modal').classList.remove('open');$('mBox').className='m-box'}
 
@@ -1212,7 +1292,7 @@ const CK={name:'',phone:'',time:'',note:'',gear:[],pay:'現金',pct:100,off:0,er
 const plabel=i=>(CK.people[i].name||'').trim()||'第'+(i+1)+'位';
 
 /* 客人最早可選的取餐時間：17:30 開店，最快 17:40 才做得出來，所以 06:00～17:40 之間預約都只能選 17:40 以後 */
-const FIRST_PICK='17:40';
+const FIRST_PICK='17:40';   // （舊設定，已改成「開店時間＋後台設定的分鐘數」）
 /* 備料中：客人最早只能選「備料完成時間 ＋ PREP_PICK_GAP 分鐘」（和 17:30 開店→17:40 可取餐同一個原則；想改成備料完成就能取，改成 0） */
 const PREP_PICK_GAP=10;
 function prepPickInfo(){
@@ -1224,7 +1304,11 @@ function prepPickInfo(){
 }
 function minPickHM(){
   const hm=new Date().toTimeString().slice(0,5);
-  let mp=(hm>='06:00'&&hm<FIRST_PICK)?FIRST_PICK:hm;
+  let mp=hm;
+  if(!isAdmin&&!schedOpenAt(svNow())){                  // 還沒開店：最早取餐＝開店時間＋幾分鐘（後台設定）
+    const no=nextOpenAt(svNow());
+    if(no&&no-svNow()<20*3600000){const fp=twHM(no+(+hcfg().pick||0)*60000);if(fp>mp&&bizDay(no)===bizDay(svNow()))mp=fp}
+  }
   const pp=isAdmin?null:prepPickInfo();
   if(pp&&pp.pickHM>mp)mp=pp.pickHM;                     // 備料中：取餐時間一定要在備料完成之後
   return mp;
@@ -1348,13 +1432,20 @@ function setWalkin(v){CK.walkin=!!v;CK.err=false;renderCheckout()}
 function calcTotals(){
   const sub=cart.reduce((a,x)=>a+x.qty*x.price,0);
   const extra=5*CK.people.filter(p=>p.flavor==='泰式+5元').length;
-  let total=sub+extra;
+  const promo=promoCalc(cart,promoCh());
+  let total=sub+extra-promo.disc;
   if(isAdmin){
     const p=Math.min(100,Math.max(0,parseFloat(CK.pct)||0));
     total=Math.round(total*p/100)-(parseFloat(CK.off)||0);
   }
   const base=sub+extra;
-  return{sub,extra,disc:Math.max(0,base-Math.max(0,total)),total:Math.max(0,total)};
+  return{sub,extra,promo,disc:Math.max(0,base-Math.max(0,total)),total:Math.max(0,total)};
+}
+function promoLinesHtml(P,cls){                         // 購物車、結帳畫面共用：優惠折抵、贈品、再買多少可享
+  if(!P)return '';
+  return P.lines.map(l=>`<div class="fm-line ${cls||''}" style="color:var(--ok)"><span>🎉 ${esc(l.name)}</span><span>-$${l.amt}</span></div>`).join('')
+    +P.gifts.map(g=>`<div class="fm-line ${cls||''}" style="color:var(--ok)"><span>🎁 贈品：${esc(g.name)} ×${g.qty}<small style="color:var(--mu)">（${esc(g.promo)}）</small></span><span>$0</span></div>`).join('')
+    +P.hints.map(h=>`<div class="${cls||''}" style="font-size:12.5px;color:var(--ac2);padding:2px 0">💡 ${esc(h)}</div>`).join('');
 }
 function updateTotal(){$('fmTot').textContent='$'+calcTotals().total}
 
@@ -1458,6 +1549,7 @@ function renderCheckout(){
    <div class="fm-sec">
     <div class="fm-line"><span>小計金額:</span><span>$${t.sub}</span></div>
     ${t.extra?`<div class="fm-line"><span>口味加價 (泰式):</span><span>+$${t.extra}</span></div>`:''}
+    ${promoLinesHtml(t.promo)}
     ${isAdmin?`<div class="fm-row"><b style="width:auto">折扣(%數)</b><input type="number" min="0" max="100" value="${CK.pct}" oninput="CK.pct=this.value;updateTotal()"><b style="width:auto">折讓(-$)</b><input type="number" min="0" value="${CK.off}" oninput="CK.off=this.value;updateTotal()"></div>`:''}
     <div class="fm-total"><span>應付總額:</span><b id="fmTot">$${t.total}</b></div>
     <div class="chips">${['現金','轉帳','Linepay','全支付'].map(v=>chip('pay',v)).join('')}</div>
@@ -1483,9 +1575,10 @@ function submitCheckout(){
   window.pendingOrder={
     name:CK.name.trim()||'現場客',phone:CK.phone,src:isAdmin?(CK.src||'現場'):(CK.walkin?'現場':'線上'),time:CK.time,note:CK.note.trim(),
     flavor:CK.people[0].flavor||'原味',spice:CK.people[0].spice||'不辣',salt:CK.people[0].salt||'正常',
-    gear:[...CK.gear],pay:CK.pay,items:JSON.parse(JSON.stringify(cart)),
+    gear:[...CK.gear],pay:CK.pay,items:JSON.parse(JSON.stringify([...cart,...promoGiftItems(t.promo)])),
     subtotal:t.sub,extra:t.extra,discount:t.disc,total:t.total
   };
+  if(t.promo.lines.length||t.promo.gifts.length){window.pendingOrder.promos=promoSummary(t.promo);window.pendingOrder.promoDisc=t.promo.disc}
   if(!isAdmin&&CK.pay==='轉帳'&&CK.x5){if(!/^\d{5}$/.test(CK.x5)){alert('轉帳帳號後五碼請輸入 5 位數字，或留空');return}window.pendingOrder.x5=CK.x5}
   if(CK.pay==='Linepay'){
     if(!CK.lpMode){alert('請選擇 LINE Pay 付款方式：現場掃碼或線上支付');return}
@@ -1555,7 +1648,8 @@ function renderReceipt(){
     ${items}
     <div class="fm-line" style="border-top:1px dashed var(--ln);padding-top:10px"><span>小計金額:</span><span>$${o.subtotal}</span></div>
     ${o.extra?`<div class="fm-line"><span>口味加價 (泰式):</span><span>+$${o.extra}</span></div>`:''}
-    ${o.discount?`<div class="fm-line"><span>優惠折抵:</span><span>-$${o.discount}</span></div>`:''}
+    ${(o.promos||[]).map(p=>`<div class="fm-line" style="color:var(--ok)"><span>🎉 ${esc(p.name)}</span><span>${p.amt?'-$'+p.amt:'贈送'}</span></div>`).join('')}
+    ${o.discount&&o.discount!==(o.promoDisc||0)?`<div class="fm-line"><span>${o.promoDisc?'其他折抵':'優惠折抵'}:</span><span>-$${o.discount-(o.promoDisc||0)}</span></div>`:''}
     <div class="fm-total"><span>應付總額:</span><b>$${o.total}</b></div>
     ${row('付款方式',o.lp?LP_ONLINE:(o.pay==='Linepay'&&CK.lpMode==='scan'?'LINE Pay（現場掃碼）':o.pay))}${o.x5?row('轉帳後五碼',o.x5):''}
    </div>
@@ -1721,8 +1815,63 @@ function toast(msg,fn){
 
 /* ===== 訂單列表（店家）===== */
 let ORDERS={},ordStart=0,ordUnsub=null,ordInit=false,viewingOrders=false,viewingStats=false,viewingTrack=false,ordFilter='active';
-const ST={new:'待接單',making:'製作中',done:'待取餐',picked:'已取餐',cancelled:'已拒單'};
-const NEXT={new:['making','接單'],making:['done','製作完成'],done:['picked','取餐完成']};
+const ST={new:'待接單',reserved:'已預約',making:'製作中',done:'待取餐',picked:'已取餐',cancelled:'已拒單'};
+const NEXT={new:['making','接單'],reserved:['making','開始製作'],making:['done','製作完成'],done:['picked','取餐完成']};
+/* ===== 預訂單：取餐時間比下單時間晚 RSV_MIN 分鐘以上＝預訂。接單後放到「預約區」，取餐前 RSV_REMIND 分鐘提醒開始製作 ===== */
+const RSV_MIN=60,RSV_REMIND=30;
+function pickMs(o){                                   // 取餐時間（毫秒）：以下單的營業日為準，06:00 以前算隔天凌晨
+  const m=/^(\d{1,2}):(\d{2})$/.exec(String(o&&o.time||''));if(!m||!o.createdAt)return NaN;
+  const d=bizDay(o.createdAt),dt=new Date(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6,8),+m[1],+m[2],0,0);
+  if(+m[1]<6)dt.setDate(dt.getDate()+1);
+  return dt.getTime();
+}
+const isResv=o=>!!o&&!o.late&&(o.status==='reserved'||(pickMs(o)-(+o.createdAt||0))>=RSV_MIN*60000);
+const rsvDue=o=>o&&o.status==='reserved'&&svNow()>=pickMs(o)-RSV_REMIND*60000;
+let RSV={snooze:{},showing:null};
+function rsvCheck(){                                   // 每 5 秒檢查：新的預訂單要不要接、預約單是不是該開始做了
+  if(!isAdmin)return;
+  const t=svNow(),ok=id=>!(RSV.snooze[id]>t);
+  const list=Object.entries(ORDERS).map(([id,o])=>({...o,id}));
+  const due=list.filter(o=>rsvDue(o)&&ok(o.id)).sort((a,b)=>pickMs(a)-pickMs(b));
+  const fresh=list.filter(o=>o.status==='new'&&!o.staff&&isResv(o)&&ok(o.id)).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
+  if(RSV.showing){const o=ORDERS[RSV.showing.id];if(!o||o.status!==RSV.showing.st||!$('modal').classList.contains('open')){RSV.showing=null}else return}
+  const busy=$('modal').classList.contains('open')&&!viewingOrders;   // 正在結帳、編輯等，不要打斷
+  const o=due[0]||fresh[0];if(!o)return;
+  if(busy){if(!RSV.toastAt||t-RSV.toastAt>60000){RSV.toastAt=t;toast(due[0]?`⏰ 預約單 #${o.no} ${o.time} 取餐，該開始製作了（點這裡處理）`:`📅 新的預訂單 #${o.no}（${o.time} 取餐），請接單或拒單（點這裡處理）`,()=>rsvPopup(o.id))}return}
+  rsvPopup(o.id);
+}
+function rsvPopup(id){
+  const o=ORDERS[id];if(!o)return;
+  const due=o.status==='reserved';RSV.showing={id,st:o.status};
+  viewingOrders=viewingStats=viewingTrack=false;$('mBox').className='m-box';
+  $('mBox').innerHTML=`<h3>${due?'⏰ 預約單該開始製作了':'📅 新的預訂單'}</h3>
+   <div class="modal-tip" style="text-align:left;font-size:15px;line-height:1.8">
+    <b style="font-size:22px;color:var(--ac)">#${esc(o.no)}</b>　${esc(o.name||'')}${o.phone?'　'+esc(o.phone):''}<br>
+    取餐時間：<b style="font-size:20px;color:var(--ac2)">${esc(o.time)}</b>${due?`（還有約 ${Math.max(0,Math.round((pickMs(o)-svNow())/60000))} 分鐘）`:`（下單 ${fmtT(o.createdAt)}）`}<br>
+    📦 共 ${itemCnt(o)} 項　$${o.total}（${esc(o.pay||'')}${o.paid?'，已付款':''}）</div>
+   <div style="font-size:14px;line-height:1.7;max-height:30vh;overflow:auto;text-align:left">${itemsBlock(o,true)}${o.note?`<div class="mu">備註：${esc(o.note)}</div>`:''}</div>
+   <div class="m-btns" style="flex-wrap:wrap">${due
+     ?`<button class="btn-cancel" onclick="rsvSnooze('${id}',5)">5 分鐘後再提醒</button><button class="btn-confirm" onclick="rsvMake('${id}')">✅ 確認，移至製作中</button>`
+     :`<button class="btn-cancel" onclick="rsvSnooze('${id}',3)">稍後處理</button><button class="btn-cancel" style="color:var(--bad)" onclick="RSV.showing=null;openVoid('${id}','orders')">❌ 拒單</button><button class="btn-confirm" onclick="rsvAccept('${id}')">✅ 接受預訂（移至預約區）</button>`}</div>`;
+  $('modal').classList.add('open');
+  if(!muted)beep();
+}
+function rsvSnooze(id,min){RSV.snooze[id]=svNow()+min*60000;RSV.showing=null;openOrders()}
+async function rsvAccept(id){
+  const o=ORDERS[id];RSV.showing=null;
+  try{await FB.update(FB.ref(FB.db,'orders/'+id),{status:'reserved',resvAt:Date.now(),updatedAt:Date.now()});
+    logAct('接受預訂',id,o&&o.no,`取餐 ${o&&o.time}`);toast(`✅ 已接受預訂 #${o&&o.no}，取餐前 ${RSV_REMIND} 分鐘會提醒你開始製作`,()=>{ordFilter='reserved';openOrders()})}
+  catch(e){alert('更新失敗：'+(e.code||e.message))}
+  ordFilter='reserved';openOrders();
+}
+async function rsvMake(id){
+  const o=ORDERS[id];RSV.showing=null;
+  try{await FB.update(FB.ref(FB.db,'orders/'+id),{status:'making',acceptedAt:Date.now(),updatedAt:Date.now()})}
+  catch(e){alert('更新失敗：'+(e.code||e.message));return}
+  const c=prnCfg();if(o&&c.on&&(c.kNew||c.rNew))prnAutoOrders([{...o,id}]);   // 預訂單收到時沒有先印，開始製作時才出單
+  toast(`👨‍🍳 #${o&&o.no} 已移至製作中`,()=>{});ordFilter='active';openOrders();
+}
+setInterval(rsvCheck,5000);
 function startOrders(){
   stopOrders();
   ordStart=bizStart();
@@ -1733,7 +1882,8 @@ function startOrders(){
     ORDERS=v;
     if(ordInit&&fresh.length){
       if(!muted)beep();const o=v[fresh[fresh.length-1]];fresh.forEach(notifyLine);
-      prnAutoOrders(fresh.map(id=>({...v[id],id})));
+      prnAutoOrders(fresh.filter(id=>!isResv(v[id])).map(id=>({...v[id],id})));
+      if(fresh.some(id=>isResv(v[id])))setTimeout(rsvCheck,800);
       const bad=fresh.filter(id=>anomalies({...v[id],id}).length);if(bad.length)setTimeout(()=>toast(`⚠ 新訂單 #${v[bad[0]].no} 金額異常，請核對（訂單管理有紅色提示）`),2500);
       toast(`🔔 新訂單 #${o.no}　${o.name}　$${o.total}${fresh.length>1?`（共 ${fresh.length} 筆新單）`:''}`);
     }
@@ -1742,7 +1892,7 @@ function startOrders(){
 }
 function stopOrders(){if(ordUnsub){ordUnsub();ordUnsub=null}ORDERS={};ordInit=false;updateOrderBadge()}
 function updateOrderBadge(){
-  const n=Object.values(ORDERS).filter(o=>o.status==='new').length;
+  const n=Object.values(ORDERS).filter(o=>o.status==='new'||rsvDue(o)).length;
   const b=$('ordersBtn');b.textContent='📦 訂單管理'+(n?` (${n})`:'');b.classList.toggle('pulse',n>0);
   document.title=(n?`(${n}) 新訂單｜`:'')+BASE_TITLE;
 }
@@ -1776,24 +1926,26 @@ function renderOrders(){
   if(!viewingOrders)return;
   const all=Object.entries(ORDERS).map(([id,o])=>({...o,id}));
   const cnt=k=>all.filter(o=>o.status===k).length;
-  const F=[['active','進行中',cnt('new')+cnt('making')+cnt('done')],['new','待接單',cnt('new')],['making','製作中',cnt('making')],['done','待取餐',cnt('done')],['picked','已取餐',cnt('picked')],['cancelled','已拒單',cnt('cancelled')],['all','全部',all.length]];
+  const F=[['active','進行中',cnt('new')+cnt('reserved')+cnt('making')+cnt('done')],['new','待接單',cnt('new')],['reserved','📅 預約區',cnt('reserved')],['making','製作中',cnt('making')],['done','待取餐',cnt('done')],['picked','已取餐',cnt('picked')],['cancelled','已拒單',cnt('cancelled')],['all','全部',all.length]];
   const warnN=all.filter(o=>anomalies(o).length).length;if(warnN)F.push(['warn','⚠ 異常',warnN]);
-  const list=all.filter(o=>sqNorm(SQ.ord)!==''||ordFilter==='all'||(ordFilter==='warn'?anomalies(o).length>0:ordFilter==='unpaid'?(o.status!=='cancelled'&&!o.paid):ordFilter==='active'?(o.status==='new'||o.status==='making'||o.status==='done'):o.status===ordFilter))
-    .sort((a,b)=>{const na=a.status==='new'?0:1,nb=b.status==='new'?0:1;if(na!==nb)return na-nb;const x=parseInt(a.no),y=parseInt(b.no);return(isNaN(x)||isNaN(y))?(b.createdAt||0)-(a.createdAt||0):(y-x||(b.createdAt||0)-(a.createdAt||0))});
+  const list=all.filter(o=>sqNorm(SQ.ord)!==''||ordFilter==='all'||(ordFilter==='warn'?anomalies(o).length>0:ordFilter==='unpaid'?(o.status!=='cancelled'&&!o.paid):ordFilter==='active'?(o.status==='new'||o.status==='reserved'||o.status==='making'||o.status==='done'):o.status===ordFilter))
+    .sort((a,b)=>{if(ordFilter==='reserved')return pickMs(a)-pickMs(b);const na=a.status==='new'?0:1,nb=b.status==='new'?0:1;if(na!==nb)return na-nb;const x=parseInt(a.no),y=parseInt(b.no);return(isNaN(x)||isNaN(y))?(b.createdAt||0)-(a.createdAt||0):(y-x||(b.createdAt||0)-(a.createdAt||0))});
   const cards=list.map(o=>{
     const items=itemsBlock(o,true,true);
     const opt=o.people?'':[o.flavor,o.spice,o.salt].filter(Boolean).join(' / ');
     const gear=(o.gear||[]).join('、');
-    const nx=NEXT[o.status];
+    const rv=isResv(o)&&(o.status==='new'||o.status==='reserved');
+    const nx=o.status==='new'&&rv?['reserved','✅ 接受預訂']:NEXT[o.status];
     const cdOn=cdCfg().on,cdCur=cdShow&&cdShow.id===o.id;
     return `<div class="oc st-${o.status}"${cdCur?' style="outline:3px solid var(--ac);outline-offset:2px"':''}>
-     <div class="oc-h"${cdOn?` onclick="cdShowOrder('${o.id}')" style="cursor:pointer" title="點一下：在客顯螢幕顯示這張訂單"`:''}><b>#${esc(o.no)}</b>${cdCur?'<span style="background:var(--ac);color:#000;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:800">🖥 客人螢幕顯示中</span>':''}<span class="oc-t">取餐 ${esc(o.time)}</span><span style="background:rgba(224,176,64,.18);border:1px solid var(--ac);color:var(--ac2);border-radius:6px;padding:1px 8px;font-weight:800">📦 共 ${itemCnt(o)} 項</span>${o.late?'<span class="mu" style="color:var(--bad)">【補單】</span>':''}${o.src&&o.src!=='線上'?`<span class="mu">【${esc(o.src)}】</span>`:''}<span class="oc-s">${ST[o.status]||esc(o.status)}</span></div>
+     <div class="oc-h"${cdOn?` onclick="cdShowOrder('${o.id}')" style="cursor:pointer" title="點一下：在客顯螢幕顯示這張訂單"`:''}><b>#${esc(o.no)}</b>${cdCur?'<span style="background:var(--ac);color:#000;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:800">🖥 客人螢幕顯示中</span>':''}<span class="oc-t">取餐 ${esc(o.time)}</span>${rv?`<span style="background:#2563eb;color:#fff;border-radius:6px;padding:1px 8px;font-weight:800">📅 預訂${o.status==='reserved'?'・'+twHM(pickMs(o)-RSV_REMIND*60000)+' 提醒':''}</span>`:''}<span style="background:rgba(224,176,64,.18);border:1px solid var(--ac);color:var(--ac2);border-radius:6px;padding:1px 8px;font-weight:800">📦 共 ${itemCnt(o)} 項</span>${o.late?'<span class="mu" style="color:var(--bad)">【補單】</span>':''}${o.src&&o.src!=='線上'?`<span class="mu">【${esc(o.src)}】</span>`:''}<span class="oc-s">${ST[o.status]||esc(o.status)}</span></div>
      <div class="oc-b">
       <div>${esc(o.name)}　<a href="tel:${esc(o.phone)}">${esc(o.phone)}</a> <span class="cb" data-ph="${esc(o.phone||'')}"></span></div>
       ${anomalies(o).length?`<div style="color:#fff;background:var(--bad);border-radius:8px;padding:4px 10px;font-weight:700;font-size:13px;margin:3px 0">⚠ 金額異常，請核對：${esc(anomalies(o).join('；'))}</div>`:''}
       <div>${items}</div>
       <div class="mu">${esc(opt)}${gear?(opt?'｜':'')+'配備：'+esc(gear):''}</div>
       ${o.note?`<div class="mu">備註：${esc(o.note)}</div>`:''}
+      ${o.promos?`<div style="color:var(--ok);font-size:13px;font-weight:700">🎉 優惠：${o.promos.map(p=>esc(p.name)+(p.amt?' -$'+p.amt:'')).join('、')}</div>`:''}
       ${o.status==='cancelled'&&o.voidReason?`<div class="mu" style="color:var(--bad)">拒單原因：${esc(o.voidReason)}（${esc(o.voidBy||'')} ${o.voidAt?fmtT(o.voidAt):''}）</div>`:''}
       <div><b style="color:var(--ac)">$${o.total}</b>　<span class="mu">${(o.extraPays||o.addDue)&&o.paid?esc(o.pay)+' $'+mainPaid(o)+(o.extraPays||[]).map(x=>'＋'+esc(x.pay)+' $'+x.amt+(x.split?'':'（加點）')).join(''):esc(o.pay)}</span>${o.status!=='cancelled'&&o.paid?'　<span style="color:var(--ok);font-weight:700">已收款</span>':''}${o.lp==='paid'?'　<span class="mu">（LINE Pay 線上支付）</span>':''}</div>
       ${o.paid&&o.addDue>0&&o.status!=='cancelled'?`<div style="color:#fff;background:#d97706;border-radius:8px;padding:4px 10px;font-weight:700;font-size:13px;margin:3px 0">➕ 加點 $${o.addDue} 尚未收款</div>`:''}
@@ -1814,7 +1966,7 @@ function renderOrders(){
       ${o.status!=='cancelled'?`<button class="oc-no" onclick="openVoid('${o.id}','orders')">拒單</button>`:''}
       ${o.status==='cancelled'&&isManager()?`<button class="oc-no" onclick="restoreOrder('${o.id}','orders')">還原</button><button class="oc-no" style="color:var(--bad)" onclick="delOrder('${o.id}','${esc(o.no)}','orders')">永久刪除</button>`:''}
       <button class="oc-no" onclick="prnManual('${o.id}','k')">🖨 廚房單</button><button class="oc-no" onclick="prnManual('${o.id}','r')">🧾 收據</button>
-      ${nx?`<button class="oc-go" onclick="${nx[0]==='picked'?`pickup('${o.id}')`:`setOrderStatus('${o.id}','${nx[0]}')`}">${nx[1]}</button>`:''}
+      ${nx?`<button class="oc-go" onclick="${nx[0]==='picked'?`pickup('${o.id}')`:nx[0]==='reserved'?`rsvAccept('${o.id}')`:o.status==='reserved'?`rsvMake('${o.id}')`:`setOrderStatus('${o.id}','${nx[0]}')`}">${nx[1]}</button>`:''}
      </div></div>`;
   }).join('');
   const y=$('mBox').scrollTop;
@@ -1848,7 +2000,8 @@ const today8=()=>bizDay(Date.now());
 let MY=[],MYD={},myUn={};
 const STEPS=[['new','等待接單'],['making','製作中'],['done','待取餐'],['picked','已取餐']];
 const fmtTS=t=>{const d=new Date(t);return p2(d.getHours())+':'+p2(d.getMinutes())+':'+p2(d.getSeconds())};
-const TRK_MSG={new:'訂單已送出，等待店家接單',making:'店家已接單，正在製作中',done:'餐點完成了，請前往取餐',picked:'訂單已完成，謝謝光臨！'};
+const STEPS_R=[['new','等待接單'],['reserved','已接受預訂'],['making','製作中'],['done','待取餐'],['picked','已取餐']];
+const TRK_MSG={reserved:'店家已接受您的預訂，會在取餐前為您準備',new:'訂單已送出，等待店家接單',making:'店家已接單，正在製作中',done:'餐點完成了，請前往取餐',picked:'訂單已完成，謝謝光臨！'};
 function loadMy(){try{MY=JSON.parse(localStorage.getItem('my_orders')||'[]').filter(m=>m.at?Date.now()-m.at<43200000:m.date===today8())}catch(e){MY=[]}}
 function saveMy(id,no){MY.push({id,no,date:today8(),at:Date.now()});MY=MY.slice(-8);localStorage.setItem('my_orders',JSON.stringify(MY));watchMy(id)}
 function watchMy(id){
@@ -1887,12 +2040,12 @@ function renderTrack(){
     const o=MYD[m.id];
     if(!o)return `<div class="fm-sec"><div class="fm-title">訂單 #${esc(m.no)}</div><div style="text-align:center;color:var(--mu)">讀取中…</div></div>`;
     if(o.gone)return `<div class="fm-sec"><div class="fm-title">訂單 #${esc(m.no)}</div><div style="text-align:center;color:var(--mu)">找不到此訂單，請洽店家</div></div>`;
-    const cur=STEPS.findIndex(x=>x[0]===o.status);
+    const SS=(o.status==='reserved'||o.resvAt)?STEPS_R:STEPS,cur=SS.findIndex(x=>x[0]===o.status);
     const lpBox=o.lp==='pending'&&o.status!=='cancelled'?`<div class="modal-tip" style="border-left-color:var(--bad)"><b>✅ 訂單已成功下單</b>，店家會先製作。<b>⏳ 線上支付還沒完成</b>，可在這裡重新付款：<br><button class="btn-confirm" style="margin-top:8px;width:100%" onclick="lpRetry('${m.id}')">💳 重試線上支付</button><button class="btn-cancel" style="margin-top:6px;width:100%" onclick="lpToCash('${m.id}')">現場掃碼支付</button></div>`:'';
     const bkBox=o.pay==='轉帳'&&!o.paid&&o.status!=='cancelled'?bankBox(o.total):'';
     const msg=o.status==='cancelled'?'':`<div style="text-align:center;font-weight:800;color:var(--ac2);font-size:15px">${TRK_MSG[o.status]||''}</div><div style="text-align:center;font-size:12px;color:var(--mu)">● 即時更新中　狀態更新於 ${fmtTS(o.updatedAt||o.createdAt)}</div>`;
     const prog=o.status==='cancelled'?`<div style="color:var(--bad);font-weight:700;text-align:center">店家無法接受此訂單（已拒單）${o.voidReason?'<br>原因：'+esc(o.voidReason):''}<br>如有疑問請洽店家</div>`
-      :`<div class="trk">${STEPS.map((x,i)=>`<span class="${i<cur?'ok':i===cur?'cur':''}">${x[1]}</span>`).join('')}</div>`;
+      :`<div class="trk">${SS.map((x,i)=>`<span class="${i<cur?'ok':i===cur?'cur':''}">${x[1]}</span>`).join('')}</div>`;
     return `<div class="fm-sec">
      <div class="oc-h"><b style="font-size:20px;color:var(--ac)">#${esc(o.no)}</b><span class="oc-t">取餐 ${esc(o.time)}</span></div>
      ${prog}
@@ -2022,7 +2175,8 @@ function cdState(){
   if(cart.length){
     const multi=CK.people.length>1;
     const items=cart.map(x=>({name:String(x.name||''),qty:+x.qty||0,price:+x.price||0,g:multi?plabel(x.p):'',p:x.p||0})).sort((a,b)=>a.p-b.p).map(({p,...x})=>x);
-    return{mode:'cart',items,total:items.reduce((a,x)=>a+x.qty*x.price,0),bar};
+    const PR=promoCalc(cart,'store'),gi=promoGiftItems(PR).map(x=>({name:x.name,qty:x.qty,price:0,g:''}));
+    return{mode:'cart',items:[...items,...gi],total:items.reduce((a,x)=>a+x.qty*x.price,0)-PR.disc,bar};
   }
   let closed=false;try{closed=isClosed()}catch(e){}
   return{mode:'idle',closed,bar};
@@ -2070,6 +2224,197 @@ function openCdSettings(){
   $('modal').classList.add('open');
 }
 function cdSettingsSave(){const c=cdCfg();c.on=$('cdOn').checked;c.auto=$('cdAuto').checked;if(!c.on)c.auto=false;cdCfgSave(c);$('cdAuto').checked=c.auto;if(c.on)cdStart()}
+
+/* ===== 優惠活動（後台 → 🎉 優惠活動 新增／修改，存在 menu/promos；線上和店內點餐都自動套用） =====
+   種類：gift 滿額送贈品｜bxgy 買A送B｜off 滿額折抵｜special 指定品項特價｜second 第二件折扣｜combo 組合價｜pct 全單打折
+   條件（每個優惠都可設）：期間 from~to、星期 days、時段 t1~t2、適用 ch（all 全部／online 客人自己點／store 店內 POS） */
+let PROMOS={};
+const PROMO_TYPES={
+  gift:{n:'滿額送贈品',ic:'🎁',tip:'消費滿多少，自動送一份指定品項（贈品 $0 會自動加入訂單）'},
+  bxgy:{n:'買 A 送 B',ic:'🎉',tip:'每買幾份 A，就送幾份 B（A 和 B 可以一樣，例如買 2 送 1）'},
+  off:{n:'滿額折抵',ic:'💵',tip:'消費滿多少，折抵固定金額（可設定「每滿」累計）'},
+  special:{n:'指定品項特價',ic:'🏷️',tip:'指定品項用特價販售'},
+  second:{n:'第二件折扣',ic:'✌️',tip:'同一品項第二份打折，例如第二件 6 折、第二件半價'},
+  combo:{n:'組合價',ic:'🍱',tip:'A＋B 一起點，用組合價計算'},
+  pct:{n:'全單打折',ic:'🔖',tip:'消費滿多少（填 0＝不限），整張單打折'}
+};
+const promoItems=()=>MENU.flatMap(c=>c.items.map(it=>({id:it.id,name:it.name,price:+it.price||0})));
+const pName=id=>((find(id)||{}).name)||'';
+const pPrice=id=>+((find(id)||{}).price)||0;
+function promoActive(r,ch,t){
+  if(!r||!r.on)return false;
+  t=t||svNow();
+  if(r.ch&&r.ch!=='all'&&r.ch!==ch)return false;
+  const day=bizDay(t),dd=day.slice(0,4)+'-'+day.slice(4,6)+'-'+day.slice(6,8);
+  if(r.from&&dd<r.from)return false;
+  if(r.to&&dd>r.to)return false;
+  const days=Array.isArray(r.days)?r.days:Object.values(r.days||{});
+  if(days.length&&!days.map(Number).includes(new Date(dayStartMs(day)).getDay()))return false;
+  if(r.t1&&r.t2){const hm=twHM(t);if(r.t1<=r.t2?!(hm>=r.t1&&hm<r.t2):!(hm>=r.t1||hm<r.t2))return false}
+  return true;
+}
+/* 計算這份購物車可以套用的優惠：回傳 lines（折抵）、gifts（贈品）、disc（折抵合計）、hints（再買多少可享） */
+function promoCalc(items,ch,t){
+  const out={lines:[],gifts:[],disc:0,hints:[]};
+  const rules=Object.entries(PROMOS||{}).map(([id,r])=>({...r,id})).filter(r=>promoActive(r,ch,t)).sort((a,b)=>(+a.o||0)-(+b.o||0));
+  if(!rules.length||!items.length)return out;
+  const sub=items.reduce((a,x)=>a+(+x.price||0)*(+x.qty||0),0);
+  const qOf=b=>items.filter(x=>baseId(x.id)===b).reduce((a,x)=>a+(+x.qty||0),0);
+  const minP=b=>Math.min(...items.filter(x=>baseId(x.id)===b).map(x=>+x.price||0));
+  const add=(r,amt,txt)=>{amt=Math.round(amt);if(amt>0){out.lines.push({id:r.id,name:r.name||txt,amt});out.disc+=amt}};
+  const gift=(r,id,q)=>{if(q>0&&id&&find(id))out.gifts.push({pid:r.id,promo:r.name||'',id,name:pName(id),qty:q})};
+  // 第一階段：品項類優惠
+  rules.forEach(r=>{
+    if(r.type==='special'){const q=qOf(r.item);if(q&&+r.price>=0)add(r,Math.max(0,pPrice(r.item)-(+r.price))*q,`${pName(r.item)} 特價 $${r.price}`)}
+    else if(r.type==='second'){const q=qOf(r.item),pairs=Math.floor(q/2);if(pairs)add(r,pairs*minP(r.item)*(100-(r.pct===''||r.pct==null?100:+r.pct))/100,`${pName(r.item)} 第二件 ${fmtPct(r.pct)}`);else if(q===1)out.hints.push(`再點 1 份「${pName(r.item)}」，第二件 ${fmtPct(r.pct)}`)}
+    else if(r.type==='combo'){const qa=qOf(r.a),qb=qOf(r.b),n=r.a===r.b?Math.floor(qa/2):Math.min(qa,qb);
+      if(n)add(r,n*Math.max(0,minP(r.a)+minP(r.b)-(+r.price||0)),`${pName(r.a)}＋${pName(r.b)} 組合價 $${r.price}`);
+      else if(qa&&!qb)out.hints.push(`加點「${pName(r.b)}」，組合價只要 $${r.price}`);else if(qb&&!qa)out.hints.push(`加點「${pName(r.a)}」，組合價只要 $${r.price}`)}
+    else if(r.type==='bxgy'){const q=qOf(r.buy),bq=Math.max(1,+r.bq||1),n=Math.floor(q/bq);if(n)gift(r,r.get,n*Math.max(1,+r.gq||1));else if(q)out.hints.push(`再點 ${bq-q} 份「${pName(r.buy)}」，送「${pName(r.get)}」`)}
+  });
+  // 第二階段：滿額類（用扣掉品項優惠後的金額計算）
+  let net=sub-out.disc;
+  rules.forEach(r=>{
+    const min=+r.min||0;
+    if(r.type==='gift'){if(net>=min)gift(r,r.gift,Math.max(1,+r.gq||1));else out.hints.push(`再買 $${Math.ceil(min-net)} 就送「${pName(r.gift)}」`)}
+    else if(r.type==='off'&&min>0){if(net>=min){const n=r.rep?Math.floor(net/min):1;add(r,n*(+r.amt||0),`滿 $${min} 折 $${r.amt}`)}else out.hints.push(`再買 $${Math.ceil(min-net)} 就折 $${r.amt}`)}
+  });
+  net=sub-out.disc;
+  rules.forEach(r=>{
+    if(r.type!=='pct')return;const min=+r.min||0,p=+r.pct||100;
+    if(net>=min){const d=net*(100-p)/100;add(r,d,`全單 ${fmtPct(p)}`);net-=Math.round(d)}else out.hints.push(`再買 $${Math.ceil(min-net)} 就享全單 ${fmtPct(p)}`)
+  });
+  out.disc=Math.min(out.disc,sub);
+  out.hints=out.hints.slice(0,2);
+  return out;
+}
+const fmtPct=p=>{p=(p===''||p==null||isNaN(+p))?100:+p;if(p===0)return'免費';if(p===50)return'半價';const z=p%10===0?p/10:p;return z+' 折'};
+const promoCh=()=>isAdmin?'store':'online';
+const promoGiftItems=P=>P.gifts.map(g=>({id:'gift_'+g.id,name:g.name+'（贈品）',price:0,qty:g.qty,gift:true,promo:g.promo}));
+const promoSummary=P=>[...P.lines.map(l=>({name:l.name,amt:l.amt})),...P.gifts.map(g=>({name:(g.promo?g.promo+'：':'')+'送 '+g.name+' ×'+g.qty,amt:0}))];
+
+/* ---------- 後台：優惠活動管理 ---------- */
+let PE=null;
+function openPromos(){
+  if(!isManager())return;
+  viewingOrders=viewingStats=viewingTrack=false;$('mBox').className='m-box wide';
+  const list=Object.entries(PROMOS||{}).map(([id,r])=>({...r,id})).sort((a,b)=>(+a.o||0)-(+b.o||0));
+  const now=svNow();
+  const row=r=>{const T=PROMO_TYPES[r.type]||{n:r.type,ic:'🎉'},act=promoActive(r,'online',now)||promoActive(r,'store',now);
+    return`<div class="fm-row" style="gap:8px;flex-wrap:wrap;border-bottom:1px dashed var(--ln);padding:8px 0">
+     <span style="font-size:20px">${T.ic}</span>
+     <div style="flex:1;min-width:180px;text-align:left"><b>${esc(r.name||T.n)}</b><br><span class="mu" style="font-size:12.5px">${T.n}｜${esc(promoCond(r))}</span></div>
+     <span style="font-weight:800;color:${!r.on?'var(--mu)':act?'var(--ok)':'var(--ac2)'}">${!r.on?'⏸ 暫停':act?'✅ 進行中':'🕒 未在時段內'}</span>
+     <button class="chip sm" onclick="promoToggle('${r.id}')">${r.on?'暫停':'啟用'}</button>
+     <button class="chip sm" onclick="promoEdit('${r.id}')">編輯</button>
+     <button class="chip sm" style="color:var(--bad)" onclick="promoDel('${r.id}')">刪除</button></div>`};
+  $('mBox').innerHTML=meHead('🎉 優惠活動','openAdminPanel()')+`<div class="fm-sec">
+   <div class="modal-tip" style="text-align:left">啟用的優惠會在<b>客人手機點餐</b>和<b>店內 POS 點餐</b>時自動套用，購物車和結帳畫面都會顯示優惠內容；差一點就符合時，也會提醒客人「再買 $30 就送…」。多個優惠可以同時使用。</div>
+   ${list.length?list.map(row).join(''):'<div class="mu" style="padding:14px">還沒有任何優惠</div>'}
+   <div class="fm-title" style="margin-top:12px">＋ 新增優惠</div>
+   <div class="chips">${Object.entries(PROMO_TYPES).map(([k,T])=>`<button class="chip" onclick="promoNew('${k}')">${T.ic} ${T.n}</button>`).join('')}</div>
+   ${list.length?'':'<div class="m-btns" style="position:static;margin:12px 0 0;padding:0;border:0"><button class="btn-confirm" onclick="promoSeed()">📋 加入 8 個適合本店的建議優惠（先暫停，確認後再啟用）</button></div>'}
+  </div><div class="m-btns"><button class="btn-cancel" onclick="openAdminPanel()">返回</button></div>`;
+  $('modal').classList.add('open');
+}
+function promoCond(r){
+  const N='日一二三四五六',days=(Array.isArray(r.days)?r.days:Object.values(r.days||{})).map(Number);
+  const c=[];
+  c.push(r.from||r.to?`${r.from||'即日起'}～${r.to||'不限'}`:'不限日期');
+  if(days.length&&days.length<7)c.push(days.sort((a,b)=>((a+6)%7)-((b+6)%7)).map(d=>'週'+N[d]).join('、'));
+  if(r.t1&&r.t2)c.push(`${r.t1}–${r.t2}`);
+  c.push({online:'限客人線上點餐',store:'限店內點餐'}[r.ch]||'線上＋店內');
+  return c.join('｜');
+}
+function promoNew(type){
+  const it=promoItems(),f=it[0]?it[0].id:'';
+  PE={id:null,r:{type,on:true,name:'',ch:'all',days:[],from:'',to:'',t1:'',t2:'',min:type==='pct'?0:200,amt:20,rep:false,gift:f,gq:1,buy:f,bq:1,get:f,gq2:1,item:f,price:'',pct:type==='pct'?90:50,a:f,b:f}};
+  renderPromoEdit();
+}
+function promoEdit(id){const r=PROMOS[id];if(!r)return;PE={id,r:{ch:'all',days:[],...JSON.parse(JSON.stringify(r))}};PE.r.days=(Array.isArray(PE.r.days)?PE.r.days:Object.values(PE.r.days||{})).map(Number);renderPromoEdit()}
+function promoAutoName(r){
+  const p=v=>'$'+(+v||0);
+  return{gift:`滿 ${p(r.min)} 送 ${pName(r.gift)}${+r.gq>1?' ×'+r.gq:''}`,bxgy:r.buy===r.get?`${pName(r.buy)} 買 ${r.bq} 送 ${r.gq}`:`買 ${pName(r.buy)}${+r.bq>1?' ×'+r.bq:''} 送 ${pName(r.get)}${+r.gq>1?' ×'+r.gq:''}`,
+    off:`${r.rep?'每':''}滿 ${p(r.min)} 折 ${p(r.amt)}`,special:`${pName(r.item)} 特價 ${p(r.price)}`,second:`${pName(r.item)} 第二件 ${fmtPct(r.pct)}`,
+    combo:`${pName(r.a)}＋${pName(r.b)} 組合價 ${p(r.price)}`,pct:`${+r.min?'滿 '+p(r.min)+' ':''}全單 ${fmtPct(r.pct)}`}[r.type]||'優惠';
+}
+function renderPromoEdit(){
+  const r=PE.r,T=PROMO_TYPES[r.type],N='日一二三四五六',its=promoItems();
+  const sel=(k)=>`<select style="flex:1" onchange="PE.r.${k}=this.value;renderPromoEdit()">${its.map(i=>`<option value="${i.id}"${r[k]===i.id?' selected':''}>${esc(i.name)}（$${i.price}）</option>`).join('')}</select>`;
+  const num=(k,ph,w)=>`<input type="number" min="0" inputmode="decimal" style="width:${w||100}px;flex:0 0 ${w||100}px;min-width:${w||100}px" value="${r[k]===''||r[k]==null?'':esc(r[k])}" placeholder="${ph||''}" onchange="PE.r.${k}=this.value;renderPromoEdit()">`;
+  const R=(label,body)=>`<div class="fm-row" style="gap:8px;flex-wrap:wrap"><b style="width:auto;min-width:96px">${label}</b>${body}</div>`;
+  let body='';
+  if(r.type==='gift')body=R('消費滿',num('min','200')+'元')+R('送',sel('gift')+num('gq','1',70)+'份');
+  if(r.type==='bxgy')body=R('每買',sel('buy')+num('bq','1',70)+'份')+R('送',sel('get')+num('gq','1',70)+'份');
+  if(r.type==='off')body=R('消費滿',num('min','500')+'元')+R('折抵',num('amt','50')+'元')+R('累計',`<div class="chips"><button class="chip sm${r.rep?'':' on'}" onclick="PE.r.rep=false;renderPromoEdit()">只折一次</button><button class="chip sm${r.rep?' on':''}" onclick="PE.r.rep=true;renderPromoEdit()">每滿就折（滿 1000 折 2 次）</button></div>`);
+  if(r.type==='special')body=R('品項',sel('item'))+R('特價',num('price','原價 $'+pPrice(r.item))+`元<span class="mu">（原價 $${pPrice(r.item)}）</span>`);
+  if(r.type==='second')body=R('品項',sel('item'))+R('第二件',num('pct','50',80)+`%<span class="mu">（付原價的幾 %：50＝半價、60＝6 折、0＝免費）</span>`);
+  if(r.type==='combo')body=R('品項 A',sel('a'))+R('品項 B',sel('b'))+R('組合價',num('price','')+`元<span class="mu">（原價合計 $${pPrice(r.a)+pPrice(r.b)}）</span>`);
+  if(r.type==='pct')body=R('消費滿',num('min','0')+'元<span class="mu">（0＝不限金額）</span>')+R('打折',num('pct','90',80)+`%<span class="mu">（90＝9 折、85＝85 折）</span>`);
+  const days=r.days||[];
+  $('mBox').innerHTML=meHead(`${T.ic} ${PE.id?'編輯':'新增'}優惠：${T.n}`,'openPromos()')+`<div class="fm-sec">
+   <div class="modal-tip" style="text-align:left">${T.tip}</div>${body}
+   ${R('優惠名稱',`<input lang="zh-TW" maxlength="40" style="flex:1" value="${esc(r.name)}" placeholder="${esc(promoAutoName(r))}" onchange="PE.r.name=this.value.trim()">`)}
+   <div class="mu" style="text-align:left;font-size:12.5px;margin:-4px 0 6px">名稱會顯示給客人看，留空就用「${esc(promoAutoName(r))}」</div>
+  </div>
+  <div class="fm-sec"><div class="fm-title">使用條件（不設定＝每天都適用）</div>
+   ${R('期間',`<input type="date" value="${esc(r.from)}" onchange="PE.r.from=this.value"><span>到</span><input type="date" value="${esc(r.to)}" onchange="PE.r.to=this.value">`)}
+   ${R('星期',`<div class="chips">${[1,2,3,4,5,6,0].map(d=>`<button class="chip sm${days.includes(d)?' on':''}" onclick="promoDay(${d})">週${N[d]}</button>`).join('')}</div><span class="mu" style="font-size:12px">（都不選＝每天）</span>`)}
+   ${R('時段',`<input class="t24" style="width:84px" maxlength="5" inputmode="numeric" value="${esc(r.t1)}" placeholder="例 22:00" onchange="PE.r.t1=fmtHM(this.value);this.value=PE.r.t1"><span>到</span><input class="t24" style="width:84px" maxlength="5" inputmode="numeric" value="${esc(r.t2)}" placeholder="例 02:00" onchange="PE.r.t2=fmtHM(this.value);this.value=PE.r.t2"><span class="mu" style="font-size:12px">（空白＝整天；可跨半夜）</span>`)}
+   ${R('適用',`<div class="chips">${[['all','線上＋店內'],['online','只限客人線上點餐'],['store','只限店內點餐']].map(([k,n])=>`<button class="chip sm${r.ch===k?' on':''}" onclick="PE.r.ch='${k}';renderPromoEdit()">${n}</button>`).join('')}</div>`)}
+  </div>
+  <div class="m-btns"><button class="btn-cancel" onclick="openPromos()">取消</button><button class="btn-confirm" onclick="promoSave()">💾 儲存${PE.id?'':'並啟用'}</button></div>`;
+}
+function promoDay(d){const a=PE.r.days||[];PE.r.days=a.includes(d)?a.filter(x=>x!==d):[...a,d];renderPromoEdit()}
+async function promoSave(){
+  const r=PE.r,n=v=>+v;
+  const need=(c,m)=>{if(!c){alert(m);throw 0}};
+  try{
+    if(r.type==='gift'){need(n(r.min)>0,'請輸入「消費滿」的金額');need(find(r.gift),'請選擇贈品')}
+    if(r.type==='bxgy'){need(n(r.bq)>=1&&n(r.gq)>=1,'份數至少 1 份')}
+    if(r.type==='off'){need(n(r.min)>0&&n(r.amt)>0,'請輸入「消費滿」和「折抵」金額');need(n(r.amt)<n(r.min),'折抵金額要小於消費門檻')}
+    if(r.type==='special'){need(r.price!==''&&n(r.price)>=0,'請輸入特價');need(n(r.price)<pPrice(r.item),'特價要低於原價 $'+pPrice(r.item))}
+    if(r.type==='second'){need(r.pct!==''&&n(r.pct)>=0&&n(r.pct)<100,'第二件請輸入 0～99（50＝半價）')}
+    if(r.type==='combo'){need(n(r.price)>0,'請輸入組合價');need(n(r.price)<pPrice(r.a)+pPrice(r.b),'組合價要低於原價合計 $'+(pPrice(r.a)+pPrice(r.b)))}
+    if(r.type==='pct'){need(n(r.pct)>0&&n(r.pct)<100,'打折請輸入 1～99（90＝9 折）')}
+    if(r.from&&r.to)need(r.from<=r.to,'結束日期不能早於開始日期');
+    if((r.t1&&!r.t2)||(!r.t1&&r.t2))need(false,'時段要同時填開始和結束時間');
+  }catch(e){return}
+  const keep={gift:['min','gift','gq'],bxgy:['buy','bq','get','gq'],off:['min','amt','rep'],special:['item','price'],second:['item','pct'],combo:['a','b','price'],pct:['min','pct']}[r.type];
+  const rec={type:r.type,on:PE.id?!!r.on:true,name:(r.name||'').trim()||promoAutoName(r),ch:r.ch||'all',days:r.days||[],from:r.from||'',to:r.to||'',t1:r.t1||'',t2:r.t2||'',o:r.o||Date.now(),at:svNow(),by:whoAmI()};
+  keep.forEach(k=>rec[k]=k==='rep'?!!r[k]:(['gift','buy','get','item','a','b'].includes(k)?r[k]:(+r[k]||0)));
+  try{
+    const ref=PE.id?FB.ref(FB.db,'menu/promos/'+PE.id):FB.push(FB.ref(FB.db,'menu/promos'));
+    await FB.set(ref,rec);PROMOS[PE.id||ref.key]=rec;
+    logAct('優惠活動',null,'',`${PE.id?'修改':'新增'}：${rec.name}（${promoCond(rec)}）`);
+    toast('✅ 已儲存優惠：'+rec.name,()=>{});openPromos();
+  }catch(e){alert('儲存失敗：'+(e.code||e.message))}
+}
+async function promoToggle(id){const r=PROMOS[id];if(!r)return;
+  try{await FB.set(FB.ref(FB.db,'menu/promos/'+id+'/on'),!r.on);r.on=!r.on;logAct('優惠活動',null,'',`${r.on?'啟用':'暫停'}：${r.name}`);openPromos()}catch(e){alert('更新失敗：'+(e.code||e.message))}}
+async function promoDel(id){const r=PROMOS[id];if(!r||!confirm(`刪除優惠「${r.name}」？`))return;
+  try{await FB.remove(FB.ref(FB.db,'menu/promos/'+id));delete PROMOS[id];logAct('優惠活動',null,'','刪除：'+r.name);openPromos()}catch(e){alert('刪除失敗：'+(e.code||e.message))}}
+async function promoSeed(){
+  const its=promoItems(),by=n=>(its.find(i=>i.name===n)||its.find(i=>i.name.includes(n))||{}).id||'';
+  const cheap=by('海帶')||by('白飯')||(its.slice().sort((a,b)=>a.price-b.price)[0]||{}).id||'';
+  const noodle=by('沙茶羊肉炒麵')||by('炒麵')||(its[0]||{}).id||'',soup=by('當歸羊肉湯')||by('湯')||cheap,rice=by('白飯')||cheap,leg=by('鹹水雞腿')||(its[0]||{}).id||'';
+  const base={on:false,ch:'all',days:[],from:'',to:'',t1:'',t2:''};
+  const S=[
+    {type:'gift',min:300,gift:cheap,gq:1},
+    {type:'bxgy',buy:noodle,bq:1,get:rice,gq:1},
+    {type:'off',min:500,amt:50,rep:false},
+    {type:'special',item:soup,price:Math.max(0,pPrice(soup)-10),days:[1,2]},
+    {type:'second',item:leg,pct:60},
+    {type:'combo',a:noodle,b:soup,price:Math.max(1,pPrice(noodle)+pPrice(soup)-20)},
+    {type:'pct',min:0,pct:90,t1:'22:00',t2:'02:00',name:'宵夜時段 全單 9 折'},
+    {type:'off',min:250,amt:20,ch:'online',name:'線上點餐限定 滿 $250 折 $20'}
+  ];
+  try{
+    for(const [i,x] of S.entries()){const rec={...base,...x,o:Date.now()+i,at:svNow(),by:whoAmI()};rec.name=rec.name||promoAutoName(rec);
+      const ref=FB.push(FB.ref(FB.db,'menu/promos'));await FB.set(ref,rec);PROMOS[ref.key]=rec}
+    logAct('優惠活動',null,'','加入 8 個建議優惠（暫停中）');toast('✅ 已加入 8 個建議優惠，都是「暫停」狀態，按「編輯」調整後再「啟用」',()=>{});openPromos();
+  }catch(e){alert('加入失敗：'+(e.code||e.message))}
+}
 
 /* ===== 後台管理 ===== */
 /* ===== 資料備份：手動下載全部資料，並提醒太久沒備份 ===== */
@@ -2128,6 +2473,8 @@ function openAdminPanel(){
     <button class="opt-btn" onclick="openMenuFolder()">📂 菜單與成本</button>
     <button class="opt-btn" onclick="openDayReport()">💵 日報表</button>
     <button class="opt-btn" onclick="openMonthReport()">📅 月度損益報告</button>
+    <button class="opt-btn" onclick="openPromos()">🎉 優惠活動</button>
+    <button class="opt-btn" onclick="openHoursSettings()">⏰ 營業時間與公休日</button>
     <button class="opt-btn" onclick="openNoticeSettings()">📢 公告與跑馬燈</button>
     <button class="opt-btn" onclick="openCdSettings()">🖥 客顯螢幕（第二螢幕）</button>
     <button class="opt-btn" onclick="openPrnSettings()">🖨 出單設定（出單機、錢櫃）</button>
@@ -2825,7 +3172,9 @@ function prnReceiptRows(o){
   }
   R.push({dash:1},{l:'共 '+itemCnt(o)+' 項',r:'',s:1,b:true},{l:'小計',r:'$'+(o.subtotal!=null?o.subtotal:sub),s:1});
   const adj=(+o.extra||0)-(+o.discount||0);
-  if(adj)R.push({l:adj>0?'加價':'折扣／折讓',r:(adj>0?'+':'-')+'$'+Math.abs(adj),s:1});
+  (o.promos||[]).forEach(p=>R.push({l:'優惠 '+p.name,r:p.amt?'-$'+p.amt:'贈送',s:1}));
+  const adj2=adj+(+o.promoDisc||0);
+  if(adj2)R.push({l:adj2>0?'加價':'折扣／折讓',r:(adj2>0?'+':'-')+'$'+Math.abs(adj2),s:1});
   R.push({l:'應付總額',r:'$'+o.total,s:2,b:true},{gap:4},{l:'付款方式',r:(o.pay||'')+(o.paid?'（已收）':'（未收）'),s:1});
   if(o.pay==='現金'&&o.received!=null&&!o.extraPays)R.push({l:'收到',r:'$'+o.received,s:1},{l:'找零',r:'$'+(o.change||0),s:1});
   if(o.paid&&(o.extraPays||o.addDue)){
@@ -2986,7 +3335,7 @@ async function restoreOrder(id,from){
 
 /* ===== 提示音 / 螢幕恆亮 / 重複提醒 ===== */
 let muted=false,alarmT=null,wake=null;   // 預設開啟；靜音只在這次使用期間有效
-const hasNewOnline=()=>Object.values(ORDERS).some(o=>o.status==='new'&&!o.staff);
+const hasNewOnline=()=>Object.values(ORDERS).some(o=>(o.status==='new'&&!o.staff)||rsvDue(o));
 function startAlarm(){stopAlarm();alarmT=setInterval(()=>{if(isAdmin&&!muted&&hasNewOnline())beep()},6000)}
 function stopAlarm(){if(alarmT){clearInterval(alarmT);alarmT=null}}
 function updateSoundBtn(){
