@@ -1809,7 +1809,7 @@ async function onAuth(user){
     }
     ROLE=r;
     muted=false;localStorage.removeItem('alarm_muted');
-    isAdmin=true;setAdminUI(true);startOrders();startAlarm();keepAwake();updateSoundBtn();
+    isAdmin=true;setAdminUI(true);startOrders();dlvWatchStart();startAlarm();keepAwake();updateSoundBtn();
     toast(isManager()?'已登入：店長':'已登入：店員（可接單、結帳；無法刪單與查看統計）');
     setTimeout(checkOpenReminder,5000);
     setTimeout(prnAutoTest,3000);
@@ -2547,7 +2547,7 @@ function openDelivery(){
    <div class="fm-sec">
     <div class="fm-row"><b>平台*</b><div class="chips">${DLV_PLATS.map(([n,ic])=>`<button class="chip${p.plat===n?' on':''}" style="font-size:16px;padding:10px 18px" onclick="DLVF.plat='${n}';openDelivery()">${ic} ${n}</button>`).join('')}</div></div>
     <div class="fm-row"><b>單號*</b><input id="dlvNo" maxlength="20" value="${esc(p.no)}" placeholder="平台上的訂單編號，例如 A1B2 或 1234" oninput="DLVF.no=this.value" style="font-size:18px;font-weight:800"></div>
-    <div class="modal-tip" style="text-align:left">按「開始點品項」後，用平常的菜單點品項（口味選項照常選），再按「下一步」選倉位調整、配備，就會印出<b>外送廚房單</b>（沒有價格）。<br>外送單<b>不會</b>算進營業額，只會留下出單紀錄。</div>
+    <div class="modal-tip" style="text-align:left">${prnCfg().on?'🖨 這台電腦會直接出單。':'📲 這台裝置沒有接出單機：送出後，<b>店裡開著 POS 的出單電腦會自動印出</b>。'}<br>按「開始點品項」後，用平常的菜單點品項（口味選項照常選），再按「下一步」選倉位調整、配備，就會印出<b>外送廚房單</b>（沒有價格）。<br>外送單<b>不會</b>算進營業額，只會留下出單紀錄。</div>
    </div>
    <div class="m-btns"><button class="btn-cancel" onclick="openDlvHist()">📜 外送出單紀錄</button><button class="btn-confirm" onclick="dlvStart()">🛵 開始點品項</button></div>`;
   $('modal').classList.add('open');
@@ -2604,19 +2604,21 @@ async function dlvSubmit(){
   const pp=CK.people[0],t=svNow();
   const o={plat:DLV.plat,no:DLV.no,items:cart.map(x=>{const y={name:x.name,qty:x.qty,id:x.id};if(x.inc)y.inc=x.inc;return y}),
     flavor:pp.flavor||'',spice:pp.spice||'',salt:pp.salt||'',gear:[...CK.gear],note:(CK.note||'').trim(),at:t,by:whoAmI()};
-  let printed=false,err='';
-  if(prnCfg().on){const r=await prnPrint(prnDlvRows(o));printed=r.ok;err=r.ok?'':r.err}else err='出單機還沒啟用（後台管理 → 出單設定）';
-  o.printed=printed;
+  let printed=false,err='',local=prnCfg().on;
+  if(local){const r=await prnPrint(prnDlvRows(o));printed=r.ok;err=r.ok?'':r.err}
+  o.printed=printed;if(!printed)o.pending=true;      // 沒印出來（例如用手機點）→ 店裡開著 POS 的出單電腦會自動印
   try{await FB.set(FB.push(FB.ref(FB.db,'deliveryLog/'+bizDay(t))),o)}catch(e){alert('出單紀錄儲存失敗：'+(e.code||e.message)+'\n（請確認 Firebase 規則已更新）')}
   logAct('外送出單',null,'',`${o.plat} #${o.no}：${o.items.map(x=>x.name+'×'+x.qty).join('、')}${printed?'':'（未印出）'}`);
   DLV=null;DLVF={plat:o.plat,no:''};cart=[];CK.people=[newP()];curP=0;CK.gear=[];CK.note='';document.body.classList.remove('dlv-mode');
   closeModal();renderCart();renderGrid();
-  if(printed)toast(`🖨 已印出外送單：${o.plat} #${o.no}`);else alert(`外送單已記錄，但沒有印出來：${err}\n可以到「🛵 外送出單 → 📜 外送出單紀錄」按「補印」。`);
+  if(printed)toast(`🖨 已印出外送單：${o.plat} #${o.no}`);
+  else if(!local)toast(`📲 已送出 ${o.plat} #${o.no}，店裡的出單電腦會自動印出`);
+  else alert(`這台電腦出單失敗：${err}\n已記錄下來，出單機恢復後會自動補印；也可以到「📜 外送出單紀錄」按「補印」。`);
 }
 async function openDlvHist(day){
   if(!isAdmin)return;
   DLVH.day=day||DLVH.day||bizDay(Date.now());
-  viewingOrders=viewingStats=viewingTrack=false;$('mBox').className='m-box wide';$('modal').classList.add('open');
+  viewingOrders=viewingStats=viewingTrack=false;$('mBox').className='m-box xl';$('modal').classList.add('open');
   const d=DLVH.day,dash=d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6,8);
   $('mBox').innerHTML=`<div class="oh"><h3>📜 外送出單紀錄</h3><button onclick="openDelivery()">返回</button></div><div style="text-align:center;color:var(--mu);padding:20px">讀取中…</div>`;
   let L=[];
@@ -2624,17 +2626,91 @@ async function openDlvHist(day){
   catch(e){$('mBox').innerHTML=`<div class="oh"><h3>📜 外送出單紀錄</h3><button onclick="openDelivery()">返回</button></div><div class="modal-tip">讀取失敗：${esc(e.code||e.message)}（請確認 Firebase 規則已更新）</div>`;return}
   window._dlvL=L;
   const cnt=p=>L.filter(o=>o.plat===p).length;
-  const rows=L.map((o,i)=>`<tr><td>${twHM(o.at)}</td><td>${esc(o.plat)}</td><td><b>#${esc(o.no)}</b></td><td style="text-align:left">${(o.items||[]).map(x=>esc(x.name)+'×'+x.qty).join('、')}<br><span class="mu">${esc([o.flavor,o.spice,o.salt].filter(Boolean).join(' / '))}${(o.gear||[]).length?'｜'+esc(o.gear.join('、')):''}${o.note?'｜'+esc(o.note):''}</span></td><td>${o.printed?'✅':'<span style="color:var(--bad)">未印出</span>'}</td><td style="white-space:nowrap"><button class="chip sm" onclick="dlvReprint(${i})">🖨 補印</button><br><button class="chip sm" style="color:var(--bad);margin-top:4px" onclick="dlvDel(${i})">刪除</button></td></tr>`).join('');
+  const rows=L.map((o,i)=>`<tr><td>${twHM(o.at)}</td><td>${esc(o.plat)}</td><td><b>#${esc(o.no)}</b></td><td style="text-align:left">${(o.items||[]).map(x=>esc(x.name)+'×'+x.qty).join('、')}<br><span class="mu">${esc([o.flavor,o.spice,o.salt].filter(Boolean).join(' / '))}${(o.gear||[]).length?'｜'+esc(o.gear.join('、')):''}${o.note?'｜'+esc(o.note):''}</span></td><td>${o.printed?'✅':(o.pending?'<span style="color:var(--ac2)">⏳ 等出單電腦</span>':'<span style="color:var(--bad)">未印出</span>')}</td><td style="white-space:nowrap;display:flex;flex-direction:column;gap:4px"><button class="chip sm" onclick="dlvEdit(${i})">✏️ 修改</button><button class="chip sm" onclick="dlvReprint(${i})">🖨 補印</button><button class="chip sm" style="color:var(--bad)" onclick="dlvDel(${i})">🗑 刪除</button></td></tr>`).join('');
   $('mBox').innerHTML=`<div class="oh"><h3>📜 外送出單紀錄</h3><button onclick="openDelivery()">返回</button></div>
    <div class="fm-row" style="gap:6px;flex-wrap:wrap"><button class="chip" onclick="dlvHistShift(-1)">◀ 前一天</button><input type="date" value="${dash}" onchange="const v=this.value.replace(/-/g,'');if(/^\d{8}$/.test(v))openDlvHist(v)" style="max-width:160px"><button class="chip" onclick="dlvHistShift(1)">後一天 ▶</button><button class="chip" onclick="openDlvHist(bizDay(Date.now()))">今天</button></div>
    <div class="fm-line"><span>${dash}　共 <b>${L.length}</b> 張</span><span>${DLV_PLATS.map(([p,ic])=>`${ic} ${p} ${cnt(p)} 張`).join('　')}</span></div>
    <div class="tbw"><table style="min-width:640px"><thead><tr><th>時間</th><th>平台</th><th>單號</th><th>品項／倉位調整／配備</th><th>出單</th><th></th></tr></thead><tbody>${rows||'<tr><td colspan="6" style="text-align:center;color:var(--mu);padding:20px">這一天沒有外送出單紀錄</td></tr>'}</tbody></table></div>
    <div class="m-btns"><button class="btn-cancel" onclick="openDelivery()">返回</button></div>`;
 }
+/* 出單電腦（有啟用出單機、開著 POS）自動印「還沒印」的外送單：用手機點的外送單會在這裡印出 */
+let dlvWatch={day:'',un:null,busy:{},cool:{}};
+function dlvWatchStart(){
+  if(!isAdmin||!window.FB)return;
+  const d=bizDay(svNow());if(dlvWatch.day===d&&dlvWatch.un)return;
+  if(dlvWatch.un){try{dlvWatch.un()}catch(e){}}
+  dlvWatch.day=d;
+  dlvWatch.un=FB.onValue(FB.ref(FB.db,'deliveryLog/'+d),sn=>{
+    const v=sn.val()||{};window._dlvToday=v;
+    if(!prnCfg().on)return;
+    Object.entries(v).forEach(([id,o])=>{if(o&&o.pending&&!o.printed)dlvAutoPrint(d,id,o)});
+  },()=>{});
+}
+async function dlvAutoPrint(day,id,o){
+  if(dlvWatch.busy[id]||(dlvWatch.cool[id]&&Date.now()<dlvWatch.cool[id]))return;
+  dlvWatch.busy[id]=1;
+  try{
+    const r=await FB.runTransaction(FB.ref(FB.db,'deliveryLog/'+day+'/'+id+'/pending'),cur=>cur===true?false:undefined);   // 先搶下來，避免兩台電腦重複印
+    if(!r.committed)return;
+    const p=await prnPrint(prnDlvRows(o));
+    if(p.ok){await FB.update(FB.ref(FB.db,'deliveryLog/'+day+'/'+id),{printed:true,printedAt:Date.now()});toast(`🖨 已印出外送單：${o.plat} #${o.no}`,()=>{})}
+    else{await FB.update(FB.ref(FB.db,'deliveryLog/'+day+'/'+id),{pending:true,err:p.err});dlvWatch.cool[id]=Date.now()+60000;toast('🖨 外送單出單失敗：'+p.err+'（1 分鐘後重試）',()=>{});setTimeout(()=>{const x=(window._dlvToday||{})[id];if(x&&x.pending&&!x.printed)dlvAutoPrint(day,id,x)},61000)}
+  }catch(e){}
+  finally{delete dlvWatch.busy[id]}
+}
+setInterval(()=>{if(isAdmin&&dlvWatch.un&&dlvWatch.day!==bizDay(svNow()))dlvWatchStart()},60000);
+/* 修改外送出單紀錄：平台、單號、時間、品項、倉位調整、配備、備註、出單狀態都可以改 */
+let DLE=null;
+function dlvEdit(i){
+  const o=(window._dlvL||[])[i];if(!o)return;
+  DLE={id:o.id,o:JSON.parse(JSON.stringify({...o,items:o.items||[],gear:o.gear||[]}))};delete DLE.o.id;renderDlvEdit();
+}
+function renderDlvEdit(){
+  const o=DLE.o,its=promoItems();
+  const ch=(k,v)=>`<button class="chip${o[k]===v?' on':''}" onclick="DLE.o.${k}=DLE.o.${k}==='${v}'?'':'${v}';renderDlvEdit()">${v}</button>`;
+  const gc=v=>`<button class="chip${o.gear.includes(v)?' on':''}" onclick="dlvEG('${v}')">${v}</button>`;
+  $('mBox').className='m-box';
+  $('mBox').innerHTML=`<div class="oh"><h3>✏️ 修改外送出單</h3><button onclick="openDlvHist()">返回</button></div>
+   <div class="fm-sec">
+    <div class="fm-row"><b>平台</b><div class="chips">${DLV_PLATS.map(([n,ic])=>`<button class="chip${o.plat===n?' on':''}" onclick="DLE.o.plat='${n}';renderDlvEdit()">${ic} ${n}</button>`).join('')}</div></div>
+    <div class="fm-row"><b>單號</b><input maxlength="20" value="${esc(o.no||'')}" oninput="DLE.o.no=this.value"></div>
+    <div class="fm-row"><b>出單時間</b><input class="t24" style="width:90px;flex:0 0 90px" maxlength="5" value="${twHM(o.at)}" onchange="dlvETime(this)"><span class="mu">（同一天，24 小時制）</span></div>
+   </div>
+   <div class="fm-sec"><div class="fm-title">品項</div>
+    ${o.items.map((x,j)=>`<div class="fm-row" style="gap:6px"><input value="${esc(x.name)}" style="flex:1" oninput="DLE.o.items[${j}].name=this.value"><button class="chip sm" onclick="dlvEQ(${j},-1)">−</button><b style="min-width:28px;text-align:center">${x.qty}</b><button class="chip sm" onclick="dlvEQ(${j},1)">＋</button><button class="pdel" style="font-size:18px;margin-left:4px" onclick="DLE.o.items.splice(${j},1);renderDlvEdit()">✕</button></div>${x.inc?`<div class="mu" style="margin:-4px 0 6px 6px">└ ${esc(x.inc)}</div>`:''}`).join('')||'<div class="mu">還沒有品項</div>'}
+    <div class="fm-row" style="gap:6px"><select id="dleAdd" style="flex:1"><option value="">＋ 從菜單加入品項…</option>${its.map(i=>`<option value="${i.id}">${esc(i.name)}</option>`).join('')}</select><button class="chip" onclick="dlvEAdd()">加入</button><button class="chip" onclick="DLE.o.items.push({name:'',qty:1});renderDlvEdit()">＋ 自己輸入</button></div>
+   </div>
+   <div class="fm-sec"><div class="fm-title">倉位調整(選取口味)</div>
+    <div class="fm-row"><b>口味:</b><div class="chips">${['原味','蒜味','泰式'].map(v=>ch('flavor',v)).join('')}</div></div>
+    <div class="fm-row"><b>辣度:</b><div class="chips">${['不辣','小辣','中辣','大辣'].map(v=>ch('spice',v)).join('')}</div></div>
+    <div class="fm-row"><b>鹹度:</b><div class="chips">${['清淡','正常','重鹹'].map(v=>ch('salt',v)).join('')}</div></div>
+    <div class="fm-row"><b>配備:</b><div class="chips">${['需熱食','需餐具','不需餐具'].map(gc).join('')}</div></div>
+    <div class="fm-row"><b>備註:</b><input value="${esc(o.note||'')}" oninput="DLE.o.note=this.value"></div>
+    <div class="fm-row"><b>出單狀態:</b><div class="chips"><button class="chip${o.printed?' on':''}" onclick="DLE.o.printed=true;DLE.o.pending=false;renderDlvEdit()">✅ 已印出</button><button class="chip${o.printed?'':' on'}" onclick="DLE.o.printed=false;renderDlvEdit()">未印出</button></div></div>
+   </div>
+   <div class="m-btns"><button class="btn-cancel" style="color:var(--bad)" onclick="dlvDelId()">🗑 刪除</button><button class="btn-cancel" onclick="dlvESave(true)">💾 儲存並補印</button><button class="btn-confirm" onclick="dlvESave(false)">💾 儲存</button></div>`;
+}
+function dlvEG(v){const g=DLE.o.gear;if(GEAR_EX.includes(v)){DLE.o.gear=g.filter(x=>!GEAR_EX.includes(x));if(!g.includes(v))DLE.o.gear.push(v)}else DLE.o.gear=g.includes(v)?g.filter(x=>x!==v):[...g,v];renderDlvEdit()}
+function dlvEQ(j,d){const x=DLE.o.items[j];if(!x)return;x.qty=Math.max(1,(+x.qty||1)+d);renderDlvEdit()}
+function dlvEAdd(){const id=$('dleAdd').value;if(!id)return;const it=find(id);if(!it)return;const e=DLE.o.items.find(x=>x.id===id);if(e)e.qty++;else{const y={name:it.name,qty:1,id};const inc=incText(it,catOf(id));if(inc)y.inc=inc;DLE.o.items.push(y)}renderDlvEdit()}
+function dlvETime(el){const hm=fmtHM(el.value);if(!/^\d{2}:\d{2}$/.test(hm)){el.value=twHM(DLE.o.at);return}const d=DLVH.day,[h,m]=hm.split(':').map(Number);let t=new Date(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6,8),h,m).getTime();if(h<2)t+=86400000;/* 營業日從 02:00 開始算 */DLE.o.at=t;el.value=hm}
+async function dlvESave(reprint){
+  const o=DLE.o;o.items=o.items.filter(x=>String(x.name||'').trim()).map(x=>({...x,name:String(x.name).trim(),qty:Math.max(1,+x.qty||1)}));
+  o.no=String(o.no||'').trim();
+  if(!o.plat){alert('請選擇平台');return}if(!o.no){alert('請輸入單號');return}if(!o.items.length){alert('至少要有一個品項');return}
+  o.note=String(o.note||'').trim();o.editedAt=Date.now();o.editedBy=whoAmI();
+  if(reprint){if(!prnCfg().on){o.printed=false;o.pending=true}else{const r=await prnPrint(prnDlvRows(o));o.printed=r.ok;if(!r.ok){o.pending=true;toast('🖨 出單失敗：'+r.err+'（會自動重試）',()=>{})}else o.pending=false}}
+  try{await FB.set(FB.ref(FB.db,'deliveryLog/'+DLVH.day+'/'+DLE.id),o);logAct('外送出單',null,'',`修改紀錄：${o.plat} #${o.no}${reprint?'（補印）':''}`);toast(reprint&&!prnCfg().on?'✅ 已儲存，店裡的出單電腦會自動補印':'✅ 已儲存');DLE=null;openDlvHist()}
+  catch(e){alert('儲存失敗：'+(e.code||e.message))}
+}
+async function dlvDelId(){
+  const o=DLE&&DLE.o;if(!o||!confirm(`刪除這筆外送出單紀錄？\n${o.plat} #${o.no}`))return;
+  try{await FB.remove(FB.ref(FB.db,'deliveryLog/'+DLVH.day+'/'+DLE.id));logAct('外送出單',null,'',`刪除紀錄：${o.plat} #${o.no}`);DLE=null;openDlvHist()}catch(e){alert('刪除失敗：'+(e.code||e.message))}
+}
 function dlvHistShift(n){const d=DLVH.day,t=new Date(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6,8)+n);openDlvHist(t.getFullYear()+String(t.getMonth()+1).padStart(2,'0')+String(t.getDate()).padStart(2,'0'))}
 async function dlvReprint(i){
   const o=(window._dlvL||[])[i];if(!o)return;
-  if(!prnCfg().on){toast('🖨 尚未開啟出單機：請到「後台管理 → 出單設定」勾選啟用',()=>{});return}
+  if(!prnCfg().on){try{await FB.update(FB.ref(FB.db,'deliveryLog/'+DLVH.day+'/'+o.id),{pending:true,printed:false});toast('📲 已送出補印，店裡的出單電腦會自動印出');openDlvHist()}catch(e){alert('送出失敗：'+(e.code||e.message))}return}
   const r=await prnPrint(prnDlvRows(o));
   if(r.ok&&!o.printed){try{await FB.set(FB.ref(FB.db,'deliveryLog/'+DLVH.day+'/'+o.id+'/printed'),true)}catch(e){}}
   toast(r.ok?'🖨 已補印 '+o.plat+' #'+o.no:'🖨 出單失敗：'+r.err,()=>{});if(r.ok)openDlvHist();
