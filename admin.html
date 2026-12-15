@@ -1983,6 +1983,7 @@ function anomalies(o){
     if(o.subtotal!=null&&Math.abs(sum-(+o.subtotal))>0.5)w.push(`品項加總 $${sum} 和小計 $${o.subtotal} 不一致`);
     if(o.baseTotal==null&&o.subtotal!=null&&Math.abs((+o.subtotal+(+o.extra||0)-(+o.discount||0))-(+o.total))>0.5)w.push(`應付總額 $${o.total} 和小計不一致`);
     items.forEach(x=>{
+      if(x.gift)return;                     // 優惠贈品 $0 是正常的
       const id=baseId(String(x.id||'')),it=find(id);
       if(!(+x.qty>=1)||+x.qty>50)w.push(`「${x.name}」數量 ${x.qty} 異常`);
       if(!it||!(it.price>0))return;
@@ -2027,14 +2028,15 @@ function renderOrders(){
       ${o.lpErr&&o.lp!=='paid'?`<div style="color:#92400e;background:#fef3c7;border-radius:8px;padding:4px 10px;font-size:12px;margin:3px 0">⚠ 線上支付曾出錯（${esc(o.lpErr.stage||'')}）：${esc(o.lpErr.code||'')} ${esc(o.lpErr.msg||'')}</div>`:''}
       ${o.lpWarn?`<div style="color:#92400e;background:#fef3c7;border-radius:8px;padding:4px 10px;font-size:12px;margin:3px 0">ℹ️ 價格與目前菜單略有出入：${esc(o.lpWarn)}</div>`:''}
       ${o.lpBlock?`<div style="color:#fff;background:var(--bad);border-radius:8px;padding:4px 10px;font-weight:700;font-size:13px;margin:3px 0">⛔ 線上支付被系統擋下（金額核對不符）：${esc(o.lpBlock)}</div>`:''}
+      ${refundsOf(o).length?`<div style="color:#fff;background:#6b7280;border-radius:8px;padding:4px 10px;font-weight:700;font-size:13px;margin:3px 0">↩️ 已部分退款 $${refundedOf(o)}：${refundsOf(o).map(x=>`${esc(x.pay)} $${x.amt}${(x.items||[]).length?'（'+x.items.map(i=>esc(i.name)+'×'+i.qty).join('、')+'）':''}${x.reason?'｜'+esc(x.reason):''}`).join('；')}　<span style="font-weight:400">實收 $${(+o.total||0)-refundedOf(o)}</span></div>`:''}
       ${o.lp==='refunded'?`<div style="color:#fff;background:#6b7280;border-radius:8px;padding:4px 10px;font-weight:700;font-size:13px;margin:3px 0">↩️ 已退款 $${esc(o.lpRefund&&o.lpRefund.amount||o.total)}（LINE Pay）</div>`:''}
       ${o.lp==='pending'&&o.status!=='cancelled'?'<div style="color:#fff;background:#d97706;border-radius:8px;padding:4px 10px;font-weight:700;font-size:13px;margin:3px 0">⏳ 顧客線上支付中（尚未付款），可先製作；成功會再通知　<button class="rb" onclick="lpRetry(\''+o.id+'\')">開啟付款頁</button> <button class="rb" onclick="lpToCash(\''+o.id+'\')">改現場掃碼</button></div>':''}
      </div>
      <div class="oc-a">
       ${cdOn?`<button class="oc-no" style="${cdCur?'background:var(--ac);color:#000;font-weight:800':''}" onclick="cdShowOrder('${o.id}')">${cdCur?'🖥 取消顯示':'🖥 給客人看'}</button>`:''}
       <button class="oc-no" onclick="openEdit('${o.id}','orders')">✏️ 編輯</button>
-      ${o.lp==='paid'&&isManager()?`<button class="oc-no" style="color:var(--bad)" onclick="lpRefundUI('${o.id}')">↩️ LINE Pay 退款</button>`:''}
-      ${o.paid&&o.status!=='cancelled'?`<button class="oc-no" onclick="openEdit('${o.id}','orders');EDADD=true;renderEdit()">➕ 加點</button>`:''}
+      ${o.lp==='paid'&&isManager()?`<button class="oc-no" style="color:var(--bad)" onclick="lpRefundUI('${o.id}')">↩️ LINE Pay 全額退款</button>`:''}
+      ${o.paid&&o.status!=='cancelled'?`<button class="oc-no" onclick="openEdit('${o.id}','orders');EDADD=true;renderEdit()">➕ 加點</button><button class="oc-no" onclick="openRefund('${o.id}')">↩️ 部分退款</button>`:''}
       ${o.paid&&o.addDue>0&&o.status!=='cancelled'?`<button class="oc-pay" style="background:#d97706" onclick="openAddPay('${o.id}')">💰 收加點 $${o.addDue}</button>`:''}
       ${o.status!=='cancelled'?`<button class="oc-pay" onclick="${o.paid&&(o.extraPays||o.addDue)?`if(confirm('這張單有分開付款（現金＋其他方式，或加點）。重新結帳會把整張單改成「同一種付款方式」，確定嗎？'))openPay('${o.id}')`:`openPay('${o.id}')`}">💰 ${o.paid?'已收款・修改':'結帳'}</button>`:''}
       ${o.status!=='cancelled'?`<button class="oc-no" onclick="openVoid('${o.id}','orders')">拒單</button>`:''}
@@ -2128,7 +2130,7 @@ function renderTrack(){
      ${o.notice?`<div class="modal-tip" style="border-left-color:var(--bad)">📢 店家更新（${fmtT(o.notice.at)}）：${esc(o.notice.text)}</div>`:''}
      <div class="rc-row"><span>訂購人</span><span>${esc(o.name)}</span></div>
      <div style="font-size:14px;line-height:1.7">${itemsBlock(o,true)}</div>
-     <div class="rc-row"><span>應付總額</span><span style="color:var(--ac);font-weight:800">$${o.total}（${esc(o.pay)}）</span></div></div>`;
+     <div class="rc-row"><span>應付總額</span><span style="color:var(--ac);font-weight:800">$${o.total}（${esc(o.pay)}）</span></div>${refundsOf(o).length?`<div class="rc-row"><span>↩️ 店家已退款</span><span style="font-weight:800">$${refundedOf(o)}（${[...new Set(refundsOf(o).map(x=>x.pay==='LINE Pay'?'退回 LINE Pay':x.pay))].join('、')}）</span></div>`:''}</div>`;
   }).join('');
   $('mBox').innerHTML=`<div class="oh"><h3>📋 我的訂單</h3><button onclick="closeModal()">關閉</button></div>
    ${cards||'<div style="text-align:center;color:var(--mu);padding:30px">今日在這個裝置上還沒有訂單</div>'}
@@ -3312,6 +3314,8 @@ function renderEdit(){
 function backFromEdit(){EDFROM==='history'?openHistory(true):openOrders()}
 /* ===== 加點收款：已付款的訂單又加點，加點的錢另外收（可用不同付款方式） ===== */
 const exSum=o=>(o.extraPays||[]).reduce((a,x)=>a+(+x.amt||0),0);
+const refundsOf=o=>(Array.isArray(o.refunds)?o.refunds:Object.values(o.refunds||{})).filter(Boolean);
+const refundedOf=o=>refundsOf(o).reduce((a,x)=>a+(+x.amt||0),0);
 const mainPaid=o=>Math.max(0,(+o.total||0)-exSum(o)-(+o.addDue||0));   // 原本那筆付款（例如 LINE Pay）的金額
 function edAddedItems(a,b){                                    // 這次多出來的品項（顯示給店員和客人看）
   const k=x=>`${x.p||0}|${String(x.name).trim()}|${+x.price}`,m={};
@@ -3728,6 +3732,8 @@ function prnReceiptRows(o){
   const adj2=adj+(+o.promoDisc||0);
   if(adj2)R.push({l:adj2>0?'加價':'折扣／折讓',r:(adj2>0?'+':'-')+'$'+Math.abs(adj2),s:1});
   R.push({l:'應付總額',r:'$'+o.total,s:2,b:true},{gap:4},{l:'付款方式',r:(o.pay||'')+(o.paid?'（已收）':'（未收）'),s:1});
+  refundsOf(o).forEach(x=>R.push({l:'退款（'+(x.pay==='LINE Pay'?'退回LINE Pay':x.pay)+'）'+((x.items||[]).length?' '+x.items.map(i=>i.name+'×'+i.qty).join('、'):''),r:'-$'+x.amt,s:1}));
+  if(refundsOf(o).length)R.push({l:'實收金額',r:'$'+((+o.total||0)-refundedOf(o)),s:2,b:true});
   if(o.pay==='現金'&&o.received!=null&&!o.extraPays)R.push({l:'收到',r:'$'+o.received,s:1},{l:'找零',r:'$'+(o.change||0),s:1});
   if(o.paid&&(o.extraPays||o.addDue)){
     R.push({l:'　'+(o.pay||'')+(o.lp==='paid'?'（線上）':''),r:'$'+mainPaid(o),s:1});
@@ -4004,6 +4010,57 @@ async function lpDoRefund(id,o){
   if(exSum(o)||+o.addDue){try{await FB.update(FB.ref(FB.db,'orders/'+id+'/lpRefund'),{amount:mainPaid(o)})}catch(e){}}   // 退款紀錄只算 LINE Pay 那一筆
   return true;
 }
+/* ===== ↩️ 部分退款：例如客人付完款，某個品項沒有了 → 退那個品項的錢（現金／轉帳／退回 LINE Pay） ===== */
+let RF=null;
+function openRefund(id){
+  const o=ORDERS[id];if(!o)return;
+  const done={};refundsOf(o).forEach(x=>(x.items||[]).forEach(i=>{done[i.name]=(done[i.name]||0)+(+i.qty||0)}));
+  const its=(o.items||[]).filter(x=>!x.gift&&(+x.price||0)>0).map((x,i)=>({i,name:x.name+(x.inc?'（'+x.inc+'）':''),price:+x.price||0,max:Math.max(0,(+x.qty||0)-(done[x.name+(x.inc?'（'+x.inc+'）':'')]||0)),q:0,id:x.id}));
+  const lpOK=o.lp==='paid'&&isManager();
+  RF={id,its,pay:'現金',reason:'品項缺貨',amt:'',auto:true,sold:true,lpOK,left:(+o.total||0)-refundedOf(o)};
+  renderRefund();
+}
+function rfAuto(){return RF.its.reduce((a,x)=>a+x.q*x.price,0)}
+function renderRefund(){
+  const o=ORDERS[RF.id];if(!o){closeModal();return}
+  const amt=RF.auto?rfAuto():RF.amt;
+  const pc=(v,lab,dis)=>`<button class="chip${RF.pay===v?' on':''}" ${dis?'disabled style="opacity:.45"':''} onclick="RF.pay='${v}';renderRefund()">${lab}</button>`;
+  $('mBox').className='m-box';
+  $('mBox').innerHTML=`<div class="oh"><h3>↩️ 部分退款｜#${esc(o.no)}</h3><button onclick="closeModal()">取消</button></div>
+   <div class="modal-tip" style="text-align:left">這張單 $${o.total}（${esc(o.pay)}${o.lp==='paid'?'・線上已付款':''}）${refundedOf(o)?`，已退過 $${refundedOf(o)}`:''}，最多還能退 <b>$${RF.left}</b>。<br>退款後訂單照常（不會拒單），營收會自動扣掉退款金額。</div>
+   <div class="fm-sec"><div class="fm-title">1. 退哪些品項（數量）</div>
+    ${RF.its.map((x,k)=>`<div class="fm-row" style="gap:6px"><span style="flex:1">${esc(x.name)} <span class="mu">$${x.price}</span>${x.max<=0?' <span class="mu">（已退完）</span>':''}</span><button class="chip sm" onclick="rfQ(${k},-1)">−</button><b style="min-width:26px;text-align:center">${x.q}</b><button class="chip sm" ${x.q>=x.max?'disabled style="opacity:.45"':''} onclick="rfQ(${k},1)">＋</button><span class="mu" style="min-width:40px;text-align:right">/ ${x.max}</span></div>`).join('')||'<div class="mu">沒有可退的品項，可以直接輸入退款金額</div>'}
+    <label class="fm-row" style="gap:8px;cursor:pointer"><input type="checkbox" ${RF.sold?'checked':''} onchange="RF.sold=this.checked" style="width:20px;height:20px;flex:0 0 20px"><span>同時把退掉的品項標示「當日售完」（避免別的客人再點到）</span></label></div>
+   <div class="fm-sec"><div class="fm-title">2. 退款金額</div>
+    <div class="fm-row"><b>金額</b><input type="number" inputmode="numeric" min="1" style="width:120px;flex:0 0 120px;font-size:20px;font-weight:800" value="${amt||''}" oninput="RF.auto=false;RF.amt=+this.value||0;$('rfHint').textContent=''"><span id="rfHint" class="mu">${RF.auto&&amt?'（依品項原價自動計算；有優惠折扣時可以自己改）':''}</span></div></div>
+   <div class="fm-sec"><div class="fm-title">3. 怎麼退給客人</div>
+    <div class="chips">${pc('現金','💵 現金（從收銀台拿）')}${pc('轉帳','🏦 轉帳給客人')}${o.lp==='paid'?pc('LINE Pay','💚 退回客人的 LINE Pay',!RF.lpOK):''}</div>
+    ${o.lp==='paid'&&!RF.lpOK?'<div class="mu" style="font-size:12.5px">退回 LINE Pay 要用店長帳號操作</div>':''}
+    ${RF.pay==='LINE Pay'?'<div class="mu" style="font-size:12.5px">系統會直接把這筆金額退回客人的 LINE Pay，訂單上的 LINE Pay 金額也會跟著扣掉。</div>':RF.pay==='現金'?'<div class="mu" style="font-size:12.5px">記得從收銀台拿錢給客人；收店盤點的「理論應有現金」會自動扣掉這筆。</div>':''}
+    <div class="fm-row"><b>原因</b><input maxlength="60" value="${esc(RF.reason)}" oninput="RF.reason=this.value" placeholder="例如：品項缺貨、做錯、客人取消一項"></div></div>
+   <div class="m-btns"><button class="btn-cancel" onclick="closeModal()">取消</button><button class="btn-confirm" onclick="rfSave()">↩️ 確認退款</button></div>`;
+  $('modal').classList.add('open');
+}
+function rfQ(k,d){const x=RF.its[k];x.q=Math.max(0,Math.min(x.max,x.q+d));RF.auto=true;renderRefund()}
+async function rfSave(){
+  const o=ORDERS[RF.id];if(!o)return;
+  const amt=Math.round(RF.auto?rfAuto():+RF.amt||0),items=RF.its.filter(x=>x.q>0).map(x=>({name:x.name,qty:x.q,amt:x.q*x.price}));
+  if(!(amt>=1)){alert('請選擇要退的品項，或輸入退款金額');return}
+  if(amt>RF.left){alert('退款金額不能超過 $'+RF.left);return}
+  const reason=String(RF.reason||'').trim();
+  if(!confirm(`確定退款 $${amt}（${RF.pay==='LINE Pay'?'退回 LINE Pay':RF.pay}）？\n${items.map(i=>i.name+' ×'+i.qty).join('、')}`))return;
+  if(RF.pay==='LINE Pay'){
+    let r;try{const token=await FB.auth.currentUser.getIdToken();const res=await fetch(LINE_HOOK,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({type:'lpRefund',id:RF.id,token,amount:amt,items,reason})});r=await res.json()}catch(e){r={ok:false,err:'連線失敗，請稍後再試'}}
+    if(!r||!r.ok){alert('LINE Pay 退款失敗：'+(r&&r.err||'未知原因')+'\n\n（也可以改用現金退給客人）');return}
+  }else{
+    const list=[...refundsOf(o),{amt,pay:RF.pay,items,reason,at:Date.now(),by:whoAmI()}];
+    try{await FB.update(FB.ref(FB.db,'orders/'+RF.id),{refunds:list,refunded:list.reduce((a,x)=>a+(+x.amt||0),0),updatedAt:Date.now()})}catch(e){alert('退款紀錄儲存失敗：'+(e.code||e.message));return}
+  }
+  logAct('部分退款',RF.id,o.no,`$${amt}（${RF.pay}）${items.map(i=>i.name+'×'+i.qty).join('、')}${reason?'｜'+reason:''}`);
+  if(RF.sold){let n=0;RF.its.filter(x=>x.q>0&&x.id).forEach(x=>{const b=baseId(x.id);if(find(b)&&!soldOutItems[b]){soldOutItems[b]=soldDay();n++}});if(n){saveSold();renderGrid()}}
+  closeModal();toast(`✅ 已退款 $${amt}（${RF.pay==='LINE Pay'?'已退回客人的 LINE Pay':RF.pay}）`);RF=null;
+  if(typeof renderOrders==='function'&&viewingOrders)renderOrders();
+}
 async function lpRefundUI(id){
   const o=ORDERS[id];if(!o||!isManager())return;
   const lpAmt=mainPaid(o),exAmt=exSum(o);
@@ -4069,9 +4126,12 @@ async function fetchDayOrders(day){
 }
 function salesOf(list){
   const ok=list.filter(o=>o.status!=='cancelled');
-  const r={count:ok.length,voided:list.length-ok.length,revenue:0,cash:0,transfer:0,linepay:0,allpay:0,unpaidN:0,unpaid:0};
+  const r={count:ok.length,voided:list.length-ok.length,revenue:0,cash:0,transfer:0,linepay:0,allpay:0,unpaidN:0,unpaid:0,refund:0,refundN:0};
   ok.forEach(o=>{
     const t=+o.total||0;r.revenue+=t;
+    const rf=refundsOf(o);
+    if(rf.length){r.refundN++;rf.forEach(x=>{const v=+x.amt||0;r.refund+=v;r.revenue-=v;      // 部分退款：營收扣掉；退現金的從現金收入扣（收銀台現金對帳才會對）
+      if(x.pay==='現金')r.cash-=v;else if(x.pay==='轉帳')r.transfer-=v;else if(x.pay==='LINE Pay')r.linepay-=v})}
     if(!o.paid){r.unpaidN++;r.unpaid+=t;return}
     const put=(p,v)=>{if(p==='現金')r.cash+=v;else if(p==='轉帳')r.transfer+=v;else if(p==='Linepay')r.linepay+=v;else if(p==='全支付')r.allpay+=v};
     put(o.pay,mainPaid(o));                                  // 原本那筆（例如 LINE Pay）
@@ -5543,12 +5603,13 @@ async function renderDayReport(){
     <div class="fm-total" style="border:0;padding:0"><span>營收合計</span><b>${money(sales.revenue)}</b></div>
     ${L('有效訂單',sales.count+' 單')}${L('已拒單',sales.voided+' 單')}
     ${L('現金收入（已收款）',money(sales.cash))}${L('轉帳',money(sales.transfer))}${L(`Linepay　（手續費 ${rateTxt('Linepay')} ＝ ${money(F.fl)}）`,money(sales.linepay))}${L(`全支付　（手續費 ${rateTxt('全支付')} ＝ ${money(F.fa)}）`,money(sales.allpay))}
+    ${sales.refund?L(`↩ 部分退款（${sales.refundN} 單，已從營收和各付款方式扣除）`,'－'+money(sales.refund),'color:var(--bad)'):''}
     ${L('手續費合計','－'+money(F.fee),'color:var(--bad)')}
     <div class="fm-total"><span>扣除手續費後營收</span><b>${money(F.net)}</b></div>
     ${L('未收款',`${sales.unpaidN} 單 / ${money(sales.unpaid)}`,sales.unpaidN?'color:var(--bad)':'')}</div>
    <div class="fm-sec"><div class="fm-title">收銀台現金對帳</div>
     ${L('開店現金',c.hasOpen?money(c.open):'尚未開店盤點',c.hasOpen?'':'color:var(--bad)')}
-    ${L('＋ 現金收入',money(sales.cash))}
+    ${L('＋ 現金收入'+(sales.refund?'（已扣現金退款）':''),money(sales.cash))}
     ${L('＋ 補鈔',money(c.topup))}
     ${L('－ 支出合計',money(c.expense))}${typeLines}
     ${L('－ 存鈔合計',money(c.deposit))}
