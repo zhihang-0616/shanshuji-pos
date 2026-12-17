@@ -58,6 +58,22 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .nv:hover{background:var(--s2);color:var(--tx)}
 .nv.on{background:linear-gradient(180deg,rgba(224,176,64,.3),rgba(224,176,64,.1));border-color:var(--ac);color:var(--ac2);box-shadow:0 0 12px rgba(224,176,64,.28)}
 .nv.sold-out{opacity:.6;filter:grayscale(100%)}
+.more-g{margin-bottom:12px}.more-t{font-weight:900;color:var(--ac2);font-size:15px;margin:2px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--ln)}
+.more-l{display:grid;grid-template-columns:1fr 1fr;gap:6px}.more-l .opt-btn{margin:0;text-align:left;font-size:14.5px;padding:10px 12px}
+@media(max-width:520px){.more-l{grid-template-columns:1fr}}
+.sov{position:absolute;top:5px;right:5px;width:30px;height:24px;border-radius:7px;background:rgba(0,0,0,.45);border:1px solid rgba(224,176,64,.6);color:#ffd76a;font-size:16px;line-height:20px;text-align:center;z-index:3;cursor:pointer;font-weight:900}
+.sov:hover{background:var(--ac);color:#1a1204}
+.nv .sov{top:3px;right:3px;width:24px;height:20px;font-size:13px;line-height:17px}
+.sotag{position:absolute;top:8px;left:8px;background:var(--bad);color:#fff;font-size:11px;font-weight:800;border-radius:6px;padding:1px 6px;z-index:2}
+.nv .sotag{top:3px;left:3px;font-size:10px;padding:0 4px}
+.is-admin .card .qb{right:auto;left:-8px}
+.card.sold-out .sov,.nv.sold-out .sov{filter:none;opacity:1}
+.is-admin .card.sold-out:after{display:none}
+.card .sotag{top:auto;bottom:8px;left:auto;right:48px;font-size:12px;padding:2px 8px}
+#soPop{position:fixed;z-index:9999;background:#2a1a0b;border:1.5px solid var(--ac);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.6);padding:6px;min-width:190px}
+#soPop .h{font-size:12.5px;color:var(--mu);padding:2px 6px 6px;border-bottom:1px solid var(--ln);margin-bottom:4px;max-width:220px}
+#soPop button{display:block;width:100%;text-align:left;padding:9px 10px;border-radius:7px;font-size:15px;font-weight:700;color:var(--tx);background:none;border:0}
+#soPop button:hover{background:rgba(224,176,64,.18)}#soPop button.on{color:var(--ac2)}
 .nv.pz{color:#ffd76a;border-color:rgba(224,176,64,.55);background:linear-gradient(180deg,rgba(200,60,40,.28),rgba(224,176,64,.12))}
 .nv.pz .pzn{position:absolute;top:4px;right:6px;background:#c8402c;color:#fff;font-size:11px;font-weight:800;min-width:18px;height:18px;line-height:18px;border-radius:99px;padding:0 5px}
 .pzc{position:relative;display:flex;flex-direction:column;gap:6px;padding:14px;border-radius:12px;border:1px solid rgba(224,176,64,.45);background:linear-gradient(160deg,rgba(60,30,8,.92),rgba(28,14,4,.92))}
@@ -373,14 +389,13 @@ input[type=time],input[type=datetime-local]{color-scheme:dark}
    <button class="ibtn" id="dlvBtn" onclick="openDelivery()">🛵 外送出單</button>
    <button class="ibtn" id="cashBtn" onclick="openCash()">💵 收銀盤點</button>
    <button class="ibtn" id="ordersBtn" onclick="openOrders()">📦 訂單管理</button>
-   <button class="ibtn" id="itemsBtn" onclick="itemsMenu()">🍱 品項管理</button>
-   <button class="ibtn" id="adminBtn" onclick="openAdminPanel()">⚙ 後台管理</button>
-   <button class="ibtn" id="soundBtn" onclick="toggleSound()">🔔 提示音</button>
-   <button class="ibtn" id="logoutBtn" onclick="doLogout()">🚪 登出</button>
+   <button class="ibtn" id="itemsBtn" onclick="openSoldOutListModal()">📋 售完品項</button>
+   <button class="ibtn" id="adminBtn" onclick="openMore()">📁 更多</button>
+   <button class="ibtn" id="logoutBtn" style="display:none" onclick="doLogout()">🚪 登出</button>
   </div>
  </div>
  <div class="sp"></div>
- <div class="top-right"><button class="ibtn" id="trackBtn" style="display:block" onclick="openTrack()">📋 我的訂單</button><div class="clock" id="clock"></div></div>
+ <div class="top-right"><button class="ibtn" id="trackBtn" style="display:block" onclick="openTrack()">📋 我的訂單</button><button class="ibtn" id="soundBtn" style="display:none;padding:6px 10px" title="提示音開關" onclick="toggleSound()">🔔</button><div class="clock" id="clock"></div></div>
 </header>
 <div id="shopInfo"></div>
 <div id="annBar" onclick="annOpen(true)"></div>
@@ -482,6 +497,7 @@ function fbReady(){
   FB.onValue(FB.ref(FB.db,'menu/cfg'),sn=>applyMenu(sn.val()));
   FB.onValue(FB.ref(FB.db,'menu/hours'),sn=>{HOURS=sn.val()||null;updateStatusDisplay();infoRender()});
   FB.onValue(FB.ref(FB.db,'menu/promos'),sn=>{PROMOS=sn.val()||{};renderNav();renderGrid();renderCart()});
+  FB.onValue(FB.ref(FB.db,'menu/tiers'),sn=>{TIERS=sn.val()||null});
   FB.onValue(FB.ref(FB.db,'shop/ovr'),sn=>{SHOP.ovr=sn.val();updateStatusDisplay()});
   FB.onValue(FB.ref(FB.db,'shop/vac'),sn=>{SHOP.vac=sn.val();updateStatusDisplay();infoRender()});
   FB.onValue(FB.ref(FB.db,'shop/wait'),sn=>{SHOP.wait=sn.val();updateStatusDisplay()});
@@ -824,6 +840,43 @@ function restoreItem(id){
   if(id==='m2'||id==='m4')soldOutItems.m6=false;
   saveSold();renderGrid();openSoldOutListModal();
 }
+/* 店家：每個商品、群組右上角的「⌄」→ 恢復販售／今日售完／無期限售完 */
+function soCardBits(id,catSold){
+  if(!isAdmin)return '';
+  const v=soldOutItems[id],tag=catSold?'群組售完':v===true?'無期限售完':v?'今日售完':stockLeft(id)<=0?'庫存賣完':'';
+  return `<span class="sov" onclick="event.stopPropagation();soMenu(event,'item','${id}')">⌄</span>${tag?`<span class="sotag">${tag}</span>`:''}`;
+}
+function soMenu(e,kind,id){
+  soClose();
+  const cur=kind==='cat'?soldOutCats[catKey(id)]:soldOutItems[id];
+  const st=!cur?'ok':cur===true?'forever':'day';
+  const nm=kind==='cat'?'群組：'+split(MENU[id].k)[0]:((find(id)||{}).name||id);
+  const p=document.createElement('div');p.id='soPop';
+  const b=(k,lab)=>`<button class="${st===k?'on':''}" onclick="soSet('${kind}','${id}','${k}')">${st===k?'✔ ':'　'}${lab}</button>`;
+  p.innerHTML=`<div class="h">${esc(nm)}</div>${b('ok','✅ 恢復販售')}${b('day','🌙 今日售完')}${b('forever','⛔ 無期限售完')}`;
+  document.body.appendChild(p);
+  const r=e.target.getBoundingClientRect(),w=p.offsetWidth,h=p.offsetHeight;
+  p.style.left=Math.max(6,Math.min(innerWidth-w-6,r.right-w))+'px';
+  p.style.top=(r.bottom+h+8>innerHeight?Math.max(6,r.top-h-4):r.bottom+4)+'px';
+  setTimeout(()=>document.addEventListener('click',soOutside,true),0);
+}
+function soOutside(e){const p=$('soPop');if(p&&!p.contains(e.target)){e.stopPropagation();e.preventDefault();soClose()}}
+function soClose(){const p=$('soPop');if(p)p.remove();document.removeEventListener('click',soOutside,true)}
+function soSet(kind,id,k){
+  soClose();
+  const val=k==='ok'?false:k==='forever'?true:soldDay(),lab={ok:'恢復販售',day:'標示今日售完',forever:'標示無期限售完'}[k];
+  if(kind==='cat'){
+    const i=+id,key=catKey(i),nm=split(MENU[i].k)[0];
+    soldOutCats[key]=val;logAct('售完標示',null,'',`群組「${nm}」${lab}`);
+  }else{
+    const S=soldOutItems,nm=(find(id)||{}).name||id;
+    S[id]=val;
+    if(id==='m1'||id==='m3')S.m5=S.m1||S.m3||false;else if(id==='m5'){S.m1=S.m3=S.m5=val}
+    if(id==='m2'||id==='m4')S.m6=S.m2||S.m4||false;else if(id==='m6'){S.m2=S.m4=S.m6=val}
+    logAct('售完標示',null,'',`「${nm}」${lab}`);
+  }
+  saveSold();renderNav();renderGrid();toast(k==='ok'?'✅ 已恢復販售':k==='day'?'🌙 已標示今日售完（隔天凌晨 2 點自動恢復）':'⛔ 已標示無期限售完');
+}
 function toggleCatSoldOut(i,e){
   if(e)e.stopPropagation();
   if(!isSoldOutMode)return;
@@ -881,7 +934,7 @@ function renderNav(){
     const [t,s]=split(c.k);
     if(!catVisible(i))return '';
     return `<button class="nv${i===cur&&!PZ?' on':''}${soldOutCats[catKey(i)]?' sold-out':''}" onclick="PZ=false;cur=${i};MQ='';{const _q=$('mq');if(_q)_q.value=''}renderNav();renderGrid()">
-      <div class="cat-badge" onclick="toggleCatSoldOut(${i},event)">✕</div>
+      ${isAdmin?`<span class="sov" onclick="event.stopPropagation();soMenu(event,'cat',${i})">⌄</span>${soldOutCats[catKey(i)]?`<span class="sotag">${soldOutCats[catKey(i)]===true?'無期限':'今日'}</span>`:''}`:''}
       <i>${c.ic}</i><b>${esc(t)}</b><small>${esc(s)}</small></button>`;
   }).join('');
 }
@@ -939,7 +992,7 @@ function renderGrid(){
       hh+=`<div class="sec">${esc(split(c.k)[0])}</div>`+its.map(it=>{
         const q=cart.filter(x=>x.id.split('_')[0]===it.id&&x.p===curP).reduce((a,x)=>a+x.qty,0);
         const left=stockLeft(it.id),sold=cs||soldOutItems[it.id]||left<=0;
-        return `<div class="card${sold?' sold-out':''}" onclick="handleCardClick('${it.id}')">${q?`<i class="qb">${q}</i>`:''}<div class="m"><div class="n">${esc(it.name)}</div></div><div class="f"><span class="price">${it.price}</span>${left!==Infinity&&left>0?`<span class="stk${left<=3?' low':''}">剩 ${left}</span>`:''}<span class="add">+</span></div></div>`}).join('');
+        return `<div class="card${sold?' sold-out':''}" onclick="handleCardClick('${it.id}')">${q?`<i class="qb">${q}</i>`:''}${soCardBits(it.id,cs)}<div class="m"><div class="n">${esc(it.name)}</div></div><div class="f"><span class="price">${it.price}</span>${left!==Infinity&&left>0?`<span class="stk${left<=3?' low':''}">剩 ${left}</span>`:''}<span class="add">+</span></div></div>`}).join('');
     });
     $('grid').innerHTML=hh||'<div style="grid-column:1/-1;text-align:center;color:var(--mu);padding:30px">找不到符合的餐點</div>';
     return;
@@ -952,7 +1005,7 @@ function renderGrid(){
     const q=cart.filter(x=>x.id.split('_')[0]===it.id&&x.p===curP).reduce((a,x)=>a+x.qty,0);
     const left=stockLeft(it.id),sold=catSold||soldOutItems[it.id]||left<=0;
     return `<div class="card${c.combo?' wd':''}${sold?' sold-out':''}" onclick="handleCardClick('${it.id}')"${isAdmin&&sold?' title="已售完：點一下可強制加入（補單用）"':''}>
-      ${q?`<i class="qb">${q}</i>`:''}
+      ${q?`<i class="qb">${q}</i>`:''}${soCardBits(it.id,catSold)}
       <div class="m"><div class="n">${esc(it.name)}</div>${extra||''}</div>
       <div class="f"><span class="price">${it.price}</span>${left!==Infinity&&left>0?`<span class="stk${left<=3?' low':''}">剩 ${left}</span>`:''}<span class="add">+</span></div></div>`;
   };
@@ -1422,9 +1475,11 @@ async function compLoad(phone){
   if(!phoneOK(phone)){CMP=null;return}
   if(CMP&&CMP.phone===phone)return;
   const key=await compKeyOf(phone);if(!key)return;
-  let v={};try{v=(await FB.get(FB.ref(FB.db,'comps/'+key))).val()||{}}catch(e){}
+  let v={},stat={n:0};
+  try{v=(await FB.get(FB.ref(FB.db,'comps/'+key))).val()||{}}catch(e){}
+  try{stat=(await FB.get(FB.ref(FB.db,'custStat/'+key))).val()||{n:0}}catch(e){stat=null}
   if(CK.phone!==phone)return;
-  CMP={phone,key,list:Object.entries(v).map(([cid,c])=>({...c,cid})).filter(compActive).sort((a,b)=>(a.at||0)-(b.at||0)),pick:{}};
+  CMP={phone,key,stat,list:Object.entries(v).map(([cid,c])=>({...c,cid})).filter(compActive).sort((a,b)=>(a.at||0)-(b.at||0)),pick:{},tierPick:''};
 }
 async function compOnPhone(){
   const ph=CK.phone,had=!!(CMP&&CMP.list.length);
@@ -1433,8 +1488,8 @@ async function compOnPhone(){
   if(CMP_BUSY===ph)return;CMP_BUSY=ph;
   try{await compLoad(ph)}finally{CMP_BUSY=''}
   if(CK.phone!==ph||!$('ckRowPhone'))return;
-  const has=!!(CMP&&CMP.list.length);
-  if(has||had){renderCheckout();if(has){toast('🎁 這支手機有店家的招待！');setTimeout(()=>{const b=$('compBox');if(b)b.scrollIntoView({behavior:'smooth',block:'center'})},250)}}
+  const has=!!(CMP&&CMP.list.length),show=has||!!(CMP&&CMP.stat&&tierOn());
+  if(show||had){renderCheckout();if(has){toast('🎁 這支手機有店家的招待！');setTimeout(()=>{const b=$('compBox');if(b)b.scrollIntoView({behavior:'smooth',block:'center'})},250)}}
 }
 const compPickable=c=>promoItems().filter(i=>(+i.price||0)>0&&(+i.price||0)<=(+c.max||0)&&!['s1','s2','s3'].includes(i.id)&&pzItemOK(i.id)).sort((a,b)=>a.price-b.price);
 function compApplied(){
@@ -1514,7 +1569,7 @@ function renderCompForm(){
   const nm=c.type==='item'?(c.itemName||'＿＿'):'';
   const sug=[c.type==='item'?`上次漏給您「${nm}」，真的很抱歉，這次一起補給您 🙏`:c.type==='pick'?`上次讓您久等了，真的很抱歉，這次招待您一份小菜 🙏`:`感謝您的包容，這次幫您折抵 $${+c.amt||0} 🙏`,'謝謝您一直以來的支持，這次小小招待您 ❤️'];
   window._cnSug=sug;
-  const back=c.back==='list'||c.cid?'openCompList()':'closeModal()';
+  const back=c.back==='cust'?'openCustList()':c.back==='list'||c.cid?'openCompList()':'closeModal()';
   $('mBox').className='m-box';
   $('mBox').innerHTML=`<div class="oh"><h3>🎁 ${c.cid?'修改':'新增'}客人招待</h3><button onclick="${back}">返回</button></div>
    <div class="fm-sec">
@@ -1554,7 +1609,7 @@ async function compSave(){
     logAct('客人招待',null,c.fromNo||'',`${c.cid?'修改':'新增'}：${c.phone}　${compLabel(rec)}`);
     if(CMP&&CMP.key===key)CMP=null;
     toast('✅ 已儲存招待：'+compLabel(rec));
-    if(c.back==='list'||c.cid)openCompList();else closeModal();
+    if(c.back==='cust')openCustList();else if(c.back==='list'||c.cid)openCompList();else closeModal();
   }catch(e){alert('儲存失敗：'+(e.code||e.message)+'\n（請確認 Firebase 規則已更新）')}
 }
 /* ----- 店家：招待清單 ----- */
@@ -1600,6 +1655,192 @@ async function compSet(i,st){
 async function compDel(i){
   const r=COMPL.rows[i];if(!r||!confirm(`刪除這筆招待？\n${r.phone}　${compLabel(r)}`))return;
   try{await FB.remove(FB.ref(FB.db,'comps/'+r.key+'/'+r.cid));logAct('客人招待',null,'',`刪除：${r.phone} ${compLabel(r)}`);openCompList()}catch(e){alert('刪除失敗：'+(e.code||e.message))}
+}
+
+/* ===== ⭐ 常客分級：訂餐次數（加密手機）、分級招待、提示文字；全部在後台「⭐ 常客分級與提示文字」修改，存在 menu/tiers ===== */
+const TIER_DEF={on:true,countMin:100,perkMin:100,
+  list:[{name:'常客',n:10,on:true,type:'pick',max:25,qty:1,amt:30},{name:'熟客',n:30,on:false,type:'pick',max:40,qty:1,amt:50},{name:'老饕',n:60,on:false,type:'pick',max:60,qty:1,amt:80}],
+  phoneHint:'📱 留下手機，店家就認得您！\n・萬一餐點有少給或出錯，店家可以馬上打電話通知、補給您\n・常客不定時有專屬優惠或招待 🎁\n（號碼只用於訂單聯絡與招待，不會外流）',
+  walkinHint:'📱 手機（選填）：餐點有少給或出錯時，店家可以聯絡您補給；常客還有不定時招待 🎁',
+  receiptLine:'留手機點餐：有少給店家會聯絡補給，常客不定時招待 ❤️',
+  annLine:'🎁 點餐留手機：餐點有狀況店家馬上聯絡補給，常客還有不定時招待！'};
+let TIERS=null;
+function tierCfg(){
+  const v=TIERS||{},c={...TIER_DEF,...v};
+  c.list=(Array.isArray(v.list)?v.list:Object.values(v.list||{})).filter(Boolean);
+  if(!c.list.length)c.list=TIER_DEF.list.map(x=>({...x}));
+  c.list=c.list.map(t=>({...t,n:Math.max(1,+t.n||1)})).sort((a,b)=>a.n-b.n);
+  return c;
+}
+const tierOn=()=>{const c=tierCfg();return c.on&&c.list.some(t=>t.on)};
+function tierOf(n){const c=tierCfg();if(!c.on)return null;let r=null;c.list.forEach(t=>{if(t.on&&n>=t.n)r=t});return r}
+function tierNext(n){const c=tierCfg();return c.on?c.list.find(t=>t.on&&t.n>n)||null:null}
+function tierPerkTxt(t){
+  if(!t)return '';
+  if(t.type==='pick')return `$${+t.max||0} 以下任選 ${Math.max(1,+t.qty||1)} 份`;
+  if(t.type==='cash')return `折抵 $${+t.amt||0}`;
+  return '';
+}
+/* 結帳：這張單能不能拿分級招待 */
+function tierState(sub,extra,promoDisc){
+  if(!CMP||!CMP.stat||!tierOn())return null;
+  const n=+CMP.stat.n||0,t=tierOf(n),c=tierCfg();
+  if(!t||!t.type||t.type==='none')return{n,t,elig:false,need:0};
+  const base=sub+extra-promoDisc,need=Math.max(0,c.perkMin-base);
+  return{n,t,elig:need<=0,need};
+}
+function tierBoxHtml(){
+  if(!CMP||CMP.phone!==CK.phone||!CMP.stat||!tierOn())return '';
+  const c=tierCfg(),n=+CMP.stat.n||0,t=tierOf(n),nx=tierNext(n),T=calcTotals(),st=T.tier;
+  const first=c.list.find(x=>x.on);
+  let h='';
+  if(!t){
+    h=n?`⭐ 您已完成 <b>${n}</b> 次訂餐，再 <b>${first.n-n}</b> 次就成為「${esc(first.name)}」`:`🎉 歡迎第一次訂餐！累積 <b>${first.n}</b> 次就成為「${esc(first.name)}」`;
+    if(tierPerkTxt(first))h+=`，之後每次點餐滿 $${c.perkMin} 都招待 ${esc(tierPerkTxt(first))} 🎁`;
+  }else{
+    h=`<div style="font-size:16px;font-weight:900;color:#ffd76a">⭐ ${esc(t.name)}（已完成 ${n} 次訂餐）</div>`;
+    const pk=tierPerkTxt(t);
+    if(pk){
+      h+=`<div style="margin-top:3px">${esc(t.name)}招待：每次點餐滿 $${c.perkMin}，${esc(pk)}</div>`;
+      if(!st||!st.elig)h+=`<div style="color:var(--ac2);font-weight:700">💡 再買 $${Math.ceil(st?st.need:c.perkMin)} 就能享有${esc(t.name)}招待</div>`;
+      else if(t.type==='cash')h+=`<div style="color:var(--ok);font-weight:700">✅ 本單已折抵 $${T.tierDisc}</div>`;
+      else{
+        const sel=CMP.tierPick,it=sel&&find(sel);
+        if(it)h+=`<div style="margin-top:4px">✅ 已選：<b>${esc(it.name)}</b> <button class="chip sm" onclick="tierPick('')">更換</button></div>`;
+        else{const L=compPickable(t);h+=L.length?`<div class="mu" style="font-size:12.5px;margin:3px 0">請點一個想要的品項（免費）：</div><div class="chips">${L.map(i=>`<button class="chip sm" onclick="tierPick('${i.id}')">${esc(i.name)} <span class="mu">$${i.price}</span></button>`).join('')}</div>`:''}
+      }
+    }
+    if(nx)h+=`<div class="mu" style="font-size:12.5px;margin-top:3px">再 ${nx.n-n} 次升級「${esc(nx.name)}」${tierPerkTxt(nx)?'（'+esc(tierPerkTxt(nx))+'）':''}</div>`;
+  }
+  return `<div id="tierBox" style="margin:2px 0 10px;padding:10px 12px;border-radius:12px;border:1.5px solid rgba(224,176,64,.7);background:rgba(60,35,5,.6);text-align:left;font-size:14px">${h}</div>`;
+}
+function tierPick(id){if(!CMP)return;CMP.tierPick=id;renderCheckout();setTimeout(()=>{const b=$('tierBox');if(b)b.scrollIntoView({block:'center'})},60)}
+function tierTotalsHtml(t){
+  const s=t.tier;if(!s||!s.elig||!s.t)return '';
+  if(s.t.type==='cash')return `<div class="fm-line" style="color:#ffd76a"><span>⭐ ${esc(s.t.name)}招待折抵</span><span>-$${t.tierDisc}</span></div>`;
+  const it=CMP&&find(CMP.tierPick);
+  return it?`<div class="fm-line" style="color:#ffd76a"><span>⭐ ${esc(s.t.name)}招待：${esc(it.name)} ×${Math.max(1,+s.t.qty||1)}</span><span>$0</span></div>`:'';
+}
+/* 取餐完成 → 訂餐次數 +1（每天最多 1 次、單筆滿門檻才算）；店家端自動做 */
+const STAT_SWEEP={};
+function statSweep(){
+  if(!isAdmin||!window.FB)return;
+  Object.entries(ORDERS||{}).forEach(async([id,o])=>{
+    if(!o||o.status!=='picked'||o.statDone||STAT_SWEEP[id])return;
+    STAT_SWEEP[id]=1;
+    try{
+      const ok=phoneOK(o.phone||''),amt=(+o.total||0)-refundedOf(o),day=bizDay(o.createdAt||Date.now());
+      if(ok&&amt>=tierCfg().countMin){
+        const key=await compKeyOf(o.phone);
+        await FB.runTransaction(FB.ref(FB.db,'custStat/'+key),cur=>{cur=cur||{n:0};if(cur.lastDay===day)return cur;return{n:(+cur.n||0)+1,lastDay:day}});
+        await FB.runTransaction(FB.ref(FB.db,'custPhones/'+key),cur=>{cur=cur||{};const same=cur.lastDay===day;return{phone:o.phone,name:o.name&&o.name!=='現場客'?o.name:(cur.name||''),tot:(+cur.tot||0)+amt,last:Math.max(+cur.last||0,+o.createdAt||0),lastDay:day,n:(+cur.n||0)+(same?0:1)}});
+      }
+      await FB.update(FB.ref(FB.db,'orders/'+id),{statDone:true});
+    }catch(e){delete STAT_SWEEP[id]}
+  });
+}
+/* 從過去的訂單重新計算每位客人的訂餐次數 */
+async function tierRecount(){
+  if(!isManager()){alert('只有店長可以重新計算');return}
+  if(!confirm('從所有過去的訂單，重新計算每位客人的訂餐次數？\n（每天最多算 1 次，單筆滿 $'+tierCfg().countMin+' 才算；可能需要幾秒鐘）'))return;
+  toast('⏳ 計算中，請稍候…');
+  let all={};try{all=(await FB.get(FB.ref(FB.db,'orders'))).val()||{}}catch(e){alert('讀取訂單失敗：'+(e.code||e.message));return}
+  const min=tierCfg().countMin,today=bizStart(),G={},up={};
+  Object.entries(all).forEach(([id,o])=>{
+    if(!o||o.status==='cancelled'||!phoneOK(o.phone||''))return;
+    const done=o.status==='picked'||(+o.createdAt||0)<today;if(!done)return;
+    const amt=(+o.total||0)-refundedOf(o);
+    if(o.status==='picked')up['orders/'+id+'/statDone']=true;
+    if(amt<min)return;
+    const d=phoneKey(o.phone),g=G[d]=G[d]||{phone:o.phone,name:'',days:{},tot:0,last:0};
+    g.days[bizDay(o.createdAt||0)]=1;g.tot+=amt;if((+o.createdAt||0)>=g.last){g.last=+o.createdAt||0;if(o.name&&o.name!=='現場客')g.name=o.name}
+  });
+  for(const g of Object.values(G)){
+    const key=await compKeyOf(g.phone),days=Object.keys(g.days).sort(),n=days.length,lastDay=days[n-1];
+    up['custStat/'+key]={n,lastDay};up['custPhones/'+key]={phone:g.phone,name:g.name,tot:g.tot,last:g.last,lastDay,n};
+  }
+  try{await FB.update(FB.ref(FB.db),up)}catch(e){alert('寫入失敗：'+(e.code||e.message)+'\n（請確認 Firebase 規則已更新）');return}
+  const c=tierCfg(),cnt=t=>Object.values(G).filter(g=>Object.keys(g.days).length>=t.n).length;
+  logAct('常客分級',null,'',`重新計算訂餐次數：${Object.keys(G).length} 位客人`);
+  alert(`✅ 計算完成：共 ${Object.keys(G).length} 位客人\n`+c.list.map(t=>`${t.name}（${t.n} 次以上）：${cnt(t)} 位${t.on?'':'（未開啟）'}`).join('\n'));
+}
+/* ----- 後台：⭐ 常客分級與提示文字 ----- */
+let TE=null;
+function openTierSettings(){
+  if(!isManager()){alert('只有店長可以修改');return}
+  TE=JSON.parse(JSON.stringify(tierCfg()));renderTierSettings();
+}
+function renderTierSettings(){
+  const c=TE,ta='width:100%;box-sizing:border-box;background:var(--s2);color:var(--tx);border:1px solid var(--ln);border-radius:8px;padding:8px;font:inherit;font-size:14px';
+  const num=(path,v,w)=>`<input type="number" min="0" inputmode="numeric" style="width:${w||80}px;flex:0 0 ${w||80}px" value="${esc(v)}" oninput="${path}=+this.value">`;
+  const tr=(t,i)=>`<div class="fm-sec" style="padding:10px 12px">
+    <div class="fm-row" style="gap:8px"><label style="display:flex;align-items:center;gap:6px;flex:0 0 auto"><input type="checkbox" ${t.on?'checked':''} onchange="TE.list[${i}].on=this.checked;renderTierSettings()" style="width:20px;height:20px;flex:0 0 20px">開啟</label>
+     <input value="${esc(t.name)}" maxlength="8" style="flex:1;font-weight:800" placeholder="分級名稱" oninput="TE.list[${i}].name=this.value"><button class="pdel" style="font-size:18px" onclick="if(confirm('刪除這個分級？')){TE.list.splice(${i},1);renderTierSettings()}">✕</button></div>
+    <div class="fm-row"><b>訂餐滿</b>${num(`TE.list[${i}].n`,t.n)}<span>次</span></div>
+    <div class="fm-row"><b>每次招待</b><div class="chips">${[['pick','🎁 任選品項'],['cash','💵 折抵現金'],['none','只有稱號']].map(([v,l])=>`<button class="chip sm${(t.type||'none')===v?' on':''}" onclick="TE.list[${i}].type='${v}';renderTierSettings()">${l}</button>`).join('')}</div></div>
+    ${t.type==='pick'?`<div class="fm-row"><b>品項上限</b>${num(`TE.list[${i}].max`,t.max)}<span>元以下任選</span>${num(`TE.list[${i}].qty`,t.qty,60)}<span>份</span></div><div class="mu" style="font-size:12px">目前可選：${esc(compPickable(t).map(x=>x.name).join('、'))||'（沒有）'}</div>`:''}
+    ${t.type==='cash'?`<div class="fm-row"><b>折抵</b>${num(`TE.list[${i}].amt`,t.amt)}<span>元</span></div>`:''}
+  </div>`;
+  $('mBox').className='m-box';
+  $('mBox').innerHTML=`<div class="oh"><h3>⭐ 常客分級與提示文字</h3><button onclick="openAdminPanel()">返回</button></div>
+   <div class="fm-sec">
+    <label class="fm-row" style="gap:8px;cursor:pointer"><input type="checkbox" ${c.on?'checked':''} onchange="TE.on=this.checked;renderTierSettings()" style="width:20px;height:20px;flex:0 0 20px"><b style="width:auto;font-size:15px">啟用常客分級</b></label>
+    <div class="fm-row"><b>計次規則</b><div style="flex:1;line-height:2.2">單筆滿 ${num('TE.countMin',c.countMin)} 元、取餐完成才算 1 次（每天最多 1 次）</div></div>
+    <div class="fm-row"><b>招待門檻</b><div style="flex:1;line-height:2.2">單筆滿 ${num('TE.perkMin',c.perkMin)} 元才送分級招待（每張單 1 次）</div></div>
+   </div>
+   <div class="fm-title" style="margin:6px 0">分級（由低到高；客人符合最高的那一級）</div>
+   ${c.list.map(tr).join('')}
+   <div class="m-btns" style="margin:0 0 10px"><button class="btn-cancel" onclick="TE.list.push({name:'新分級',n:(TE.list.reduce((a,x)=>Math.max(a,+x.n||0),0)||10)+20,on:false,type:'pick',max:30,qty:1,amt:30});renderTierSettings()">＋ 新增分級</button></div>
+   <div class="fm-sec"><div class="fm-title">提示文字（客人看得到）</div>
+    <div class="mu" style="font-size:12.5px;margin-bottom:4px">線上點餐：電話欄位下方</div>
+    <textarea rows="4" maxlength="300" style="${ta}" oninput="TE.phoneHint=this.value">${esc(c.phoneHint)}</textarea>
+    <div class="mu" style="font-size:12.5px;margin:8px 0 4px">現場掃碼點餐：電話欄位下方</div>
+    <textarea rows="2" maxlength="200" style="${ta}" oninput="TE.walkinHint=this.value">${esc(c.walkinHint)}</textarea>
+    <div class="mu" style="font-size:12.5px;margin:8px 0 4px">收據最後一行（留空＝不印）</div>
+    <input maxlength="60" style="${ta}" value="${esc(c.receiptLine)}" oninput="TE.receiptLine=this.value">
+    <div class="mu" style="font-size:12.5px;margin:8px 0 4px">公告文案（在「公告與跑馬燈 → 優惠文案」可以勾選加入）</div>
+    <input maxlength="80" style="${ta}" value="${esc(c.annLine)}" oninput="TE.annLine=this.value">
+    <div style="margin-top:6px"><button class="chip sm" onclick="if(confirm('提示文字全部恢復成預設？')){['phoneHint','walkinHint','receiptLine','annLine'].forEach(k=>TE[k]=TIER_DEF[k]);renderTierSettings()}">↩ 提示文字恢復預設</button></div>
+   </div>
+   <div class="fm-sec"><div class="fm-title">客人資料</div>
+    <div class="chips"><button class="chip" onclick="openCustList()">⭐ 常客名單</button><button class="chip" onclick="tierRecount()">🔄 從過去訂單重新計算次數</button></div>
+    <div class="mu" style="font-size:12.5px">第一次使用請按一次「從過去訂單重新計算次數」，老客人就會直接有次數。之後取餐完成會自動累計。</div></div>
+   <div class="m-btns"><button class="btn-cancel" onclick="openAdminPanel()">取消</button><button class="btn-confirm" onclick="saveTiers()">💾 儲存</button></div>`;
+  $('modal').classList.add('open');
+}
+async function saveTiers(){
+  const c=TE;
+  c.list=c.list.map(t=>({name:String(t.name||'').trim()||'未命名',n:Math.max(1,Math.round(+t.n||1)),on:!!t.on,type:t.type||'none',max:Math.max(0,Math.round(+t.max||0)),qty:Math.max(1,Math.round(+t.qty||1)),amt:Math.max(0,Math.round(+t.amt||0))})).sort((a,b)=>a.n-b.n);
+  const ns=c.list.map(t=>t.n);if(new Set(ns).size!==ns.length){alert('每個分級的「訂餐滿幾次」不能一樣');return}
+  for(const t of c.list){if(t.on&&t.type==='pick'&&!(t.max>0)){alert(`「${t.name}」請輸入任選品項的金額上限`);return}if(t.on&&t.type==='cash'&&!(t.amt>0)){alert(`「${t.name}」請輸入折抵金額`);return}}
+  const v={on:!!c.on,countMin:Math.max(0,Math.round(+c.countMin||0)),perkMin:Math.max(0,Math.round(+c.perkMin||0)),list:c.list,
+    phoneHint:String(c.phoneHint||'').trim(),walkinHint:String(c.walkinHint||'').trim(),receiptLine:String(c.receiptLine||'').trim(),annLine:String(c.annLine||'').trim(),at:Date.now(),by:whoAmI()};
+  try{await FB.set(FB.ref(FB.db,'menu/tiers'),v);TIERS=v;logAct('常客分級',null,'','修改常客分級與提示文字');toast('✅ 已儲存常客分級與提示文字');openAdminPanel()}
+  catch(e){alert('儲存失敗：'+(e.code||e.message))}
+}
+/* ----- 後台：⭐ 常客名單 ----- */
+let CUL=null,CUF={tab:'tier',q:''};
+async function openCustList(){
+  if(!isAdmin)return;
+  viewingOrders=viewingStats=viewingTrack=false;$('mBox').className='m-box wide';$('modal').classList.add('open');
+  $('mBox').innerHTML=`<div class="oh"><h3>⭐ 常客名單</h3><button onclick="closeModal()">關閉</button></div><div style="text-align:center;color:var(--mu);padding:20px">讀取中…</div>`;
+  let v={};try{v=(await FB.get(FB.ref(FB.db,'custPhones'))).val()||{}}catch(e){$('mBox').innerHTML=`<div class="oh"><h3>⭐ 常客名單</h3><button onclick="closeModal()">關閉</button></div><div class="modal-tip">讀取失敗：${esc(e.code||e.message)}（請確認 Firebase 規則已更新）</div>`;return}
+  CUL=Object.entries(v).map(([key,x])=>({key,...x})).filter(x=>x.phone);renderCustList();
+}
+function renderCustList(){
+  const now=svNow(),q=sqNorm(CUF.q||''),D=864e5;
+  const tabs=[['tier','分級客人'],['all','全部'],['away','久沒來的老客人'],['near','快升級']];
+  const inTab=(x,k)=>{const n=+x.n||0,nx=tierNext(n);return k==='all'||(k==='tier'?!!tierOf(n):k==='away'?(n>=3&&now-(+x.last||0)>30*D):(nx&&nx.n-n<=2))};
+  const L=CUL.filter(x=>inTab(x,CUF.tab)&&(!q||sqNorm(x.phone+' '+(x.name||'')).includes(q))).sort((a,b)=>(+b.n||0)-(+a.n||0)||(+b.tot||0)-(+a.tot||0));
+  const rows=L.map(x=>{const n=+x.n||0,t=tierOf(n),nx=tierNext(n),days=Math.floor((now-(+x.last||0))/D);return `<div class="fm-sec" style="padding:10px 12px;margin-bottom:8px">
+    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${t?`<span style="background:var(--ac);color:#1a1204;border-radius:6px;padding:1px 8px;font-size:12.5px">⭐ ${esc(t.name)}</span> `:''}${esc(x.name||'（沒有稱呼）')}</b><a href="tel:${esc(x.phone)}" style="color:var(--ac2);font-weight:700">📞 ${esc(x.phone)}</a></div>
+    <div style="font-size:13.5px;margin-top:3px">訂餐 <b>${n}</b> 次｜累計 $${Math.round(+x.tot||0)}｜最後一次 ${x.last?fmtDT(+x.last).slice(0,10)+`（${days} 天前）`:'—'}${nx?`｜再 ${nx.n-n} 次升級「${esc(nx.name)}」`:''}</div>
+    <div class="chips" style="margin-top:6px"><button class="chip sm" onclick="openCompNew({phone:'${esc(x.phone)}',name:${esc(JSON.stringify(x.name||''))},back:'cust'})">🎁 送招待</button></div></div>`}).join('');
+  $('mBox').innerHTML=`<div class="oh"><h3>⭐ 常客名單</h3><button onclick="closeModal()">關閉</button></div>
+   <div class="fm-row" style="gap:6px;flex-wrap:wrap">${tabs.map(([k,t])=>`<button class="chip${CUF.tab===k?' on':''}" onclick="CUF.tab='${k}';renderCustList()">${t} ${CUL.filter(x=>inTab(x,k)).length}</button>`).join('')}${isManager()?`<button class="chip" onclick="openTierSettings()">⚙ 分級設定</button>`:''}</div>
+   <div class="fm-row"><input id="cuQ" value="${esc(CUF.q)}" placeholder="🔍 搜尋手機、稱呼" oninput="CUF.q=this.value;clearTimeout(window._cuT);window._cuT=setTimeout(()=>{renderCustList();const e=$('cuQ');if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length)}},300)"></div>
+   <div class="mu" style="font-size:12.5px;margin-bottom:6px">「久沒來的老客人」＝訂過 3 次以上、超過 30 天沒來；可以送一份招待請他回來。</div>
+   ${rows||'<div style="text-align:center;color:var(--mu);padding:24px">沒有資料（第一次使用請到「⚙ 分級設定」按「從過去訂單重新計算次數」）</div>'}`;
 }
 
 /* ===== 常客辨識：用電話辨識（只有店家端查得到，不會把客人資料給別人看） ===== */
@@ -1713,12 +1954,13 @@ function calcTotals(){
   const promo=promoCalc(cart,promoCh());
   let total=sub+extra-promo.disc;
   const comp=compApplied(),compDisc=Math.min(Math.max(0,total),comp.cash);total-=compDisc;      // 🎁 招待折抵
+  const tier=tierState(sub,extra,promo.disc),tierDisc=tier&&tier.elig&&tier.t.type==='cash'?Math.min(Math.max(0,total),+tier.t.amt||0):0;total-=tierDisc;   // ⭐ 分級招待（折抵）
   if(isAdmin){
     const p=Math.min(100,Math.max(0,parseFloat(CK.pct)||0));
     total=Math.round(total*p/100)-(parseFloat(CK.off)||0);
   }
   const base=sub+extra;
-  return{sub,extra,promo,comp,compDisc,disc:Math.max(0,base-Math.max(0,total)),total:Math.max(0,total)};
+  return{sub,extra,promo,comp,compDisc,tier,tierDisc,disc:Math.max(0,base-Math.max(0,total)),total:Math.max(0,total)};
 }
 function promoLinesHtml(P,cls){                         // 購物車、結帳畫面共用：優惠折抵、贈品、再買多少可享
   if(!P)return '';
@@ -1808,6 +2050,8 @@ function renderCheckout(){
     <div class="fm-err">請輸入訂購人姓名</div>
     <div class="fm-row${e&&!phoneValid()?' err':''}" id="ckRowPhone"><b>電話${loose()?'':'*'}</b><input value="${esc(CK.phone)}" inputmode="numeric" maxlength="12" placeholder="${loose()?'選填 0912-345-678':'例如: 0912-345-678'}" oninput="fmtPhone(this)"></div>
     <div class="fm-err">電話格式需為 09XX-XXX-XXX</div>
+    ${isAdmin?'':(()=>{const h=loose()?tierCfg().walkinHint:tierCfg().phoneHint;return h?`<div style="font-size:12.5px;margin:-4px 0 8px;white-space:pre-line;color:var(--ac2);line-height:1.5">${esc(h)}</div>`:''})()}
+    ${tierBoxHtml()}
     ${compBoxHtml()}
     ${isAdmin?'<div id="custBox"></div>':''}
     <div class="fm-row${e&&!timeOK()?' err':''}" id="ckRowTime"><b>取餐時間*</b>
@@ -1831,6 +2075,7 @@ function renderCheckout(){
     ${t.extra?`<div class="fm-line"><span>口味加價 (泰式):</span><span>+$${t.extra}</span></div>`:''}
     ${promoLinesHtml(t.promo,'ck')}
     ${compTotalsHtml(t)}
+    ${tierTotalsHtml(t)}
     ${isAdmin?`<div class="fm-row"><b style="width:auto">折扣(%數)</b><input type="number" min="0" max="100" value="${CK.pct}" oninput="CK.pct=this.value;updateTotal()"><b style="width:auto">折讓(-$)</b><input type="number" min="0" value="${CK.off}" oninput="CK.off=this.value;updateTotal()"></div>`:''}
     <div class="fm-total"><span>應付總額:</span><b id="fmTot">$${t.total}</b></div>
     <div class="chips">${['現金','轉帳','Linepay','全支付'].map(v=>chip('pay',v)).join('')}</div>
@@ -1871,6 +2116,12 @@ function submitCheckout(){
       po.comps.push(e);
     });
     if(t.compDisc)po.compDisc=t.compDisc;
+  }
+  if(t.tier&&t.tier.elig&&CMP){                 // ⭐ 分級招待
+    const po=window.pendingOrder,T=t.tier.t,nm=T.name;
+    if(T.type==='cash'&&t.tierDisc){po.tier={name:nm,n:t.tier.n,label:`${nm}招待：折抵 $${t.tierDisc}`};po.tierDisc=t.tierDisc}
+    if(T.type==='pick'){const it=find(CMP.tierPick);if(it){const q=Math.max(1,+T.qty||1);po.items.push({id:'tier_'+it.id,src:it.id,name:it.name+'（'+nm+'招待）',price:0,qty:q,p:0,tierPerk:true});po.tier={name:nm,n:t.tier.n,label:`${nm}招待：${it.name} ×${q}`}}}
+    if(po.tier)po.compKey=po.compKey||CMP.key;
   }
   if(!isAdmin&&CK.pay==='轉帳'&&CK.x5){if(!/^\d{5}$/.test(CK.x5)){alert('轉帳帳號後五碼請輸入 5 位數字，或留空');return}window.pendingOrder.x5=CK.x5}
   if(CK.pay==='Linepay'){
@@ -1942,6 +2193,7 @@ function renderReceipt(){
     <div class="fm-line" style="border-top:1px dashed var(--ln);padding-top:10px"><span>小計金額:</span><span>$${o.subtotal}</span></div>
     ${o.extra?`<div class="fm-line"><span>口味加價 (泰式):</span><span>+$${o.extra}</span></div>`:''}
     ${(o.promos||[]).map(p=>`<div class="fm-line" style="color:var(--ok)"><span>🎉 ${esc(p.name)}</span><span>${p.amt?'-$'+p.amt:'贈送'}</span></div>`).join('')}
+    ${o.tier?`<div class="fm-line" style="color:#ffd76a"><span>⭐ ${esc(o.tier.label)}</span><span>${o.tierDisc?'-$'+o.tierDisc:'$0'}</span></div>`:''}
     ${(o.comps||[]).map(c=>`<div class="fm-line" style="color:#ffd76a"><span>🎁 ${esc(c.label)}</span><span>${c.type==='cash'?'-$'+Math.min(c.amt,o.compDisc||0):c.type==='item'?'店家附上':'$0'}</span></div>`).join('')}
     ${o.discount&&o.discount!==(o.promoDisc||0)?`<div class="fm-line"><span>${o.promoDisc?'其他折抵':'優惠折抵'}:</span><span>-$${o.discount-(o.promoDisc||0)}</span></div>`:''}
     <div class="fm-total"><span>應付總額:</span><b>$${o.total}</b></div>
@@ -2031,8 +2283,9 @@ function finishOrder(){
 
 /* ===== 店家登入（Firebase Auth）===== */
 function setAdminUI(on){setTimeout(()=>{try{infoRender()}catch(e){}},0);
-  ['dlvBtn','cashBtn','ordersBtn','itemsBtn','soundBtn','logoutBtn'].forEach(id=>$(id).style.display=on?'block':'none');
-  $('adminBtn').style.display=on&&isManager()?'block':'none';
+  ['dlvBtn','cashBtn','ordersBtn','itemsBtn','soundBtn','adminBtn'].forEach(id=>$(id).style.display=on?'block':'none');
+  $('logoutBtn').style.display='none';
+  $('bodyRoot').classList.toggle('is-admin',on);
   $('logoutBtn').textContent='🚪 登出（'+(isManager()?'店長':'店員')+'）';
   $('statusPill').classList.toggle('admin-mode',on);
   $('statusPill').onclick=on?openStatusSelector:null;
@@ -2174,7 +2427,7 @@ function startOrders(){
   ordUnsub=FB.onValue(q,sn=>{
     const v=sn.val()||{};
     const fresh=Object.keys(v).filter(id=>!ORDERS[id]&&v[id].status==='new'&&!v[id].staff);
-    ORDERS=v;compSweep();
+    ORDERS=v;compSweep();statSweep();
     if(ordInit&&fresh.length){
       if(!muted)beep();const o=v[fresh[fresh.length-1]];fresh.forEach(notifyLine);
       prnAutoOrders(fresh.filter(id=>!isResv(v[id])).map(id=>({...v[id],id})));
@@ -2204,7 +2457,7 @@ function anomalies(o){
     if(o.subtotal!=null&&Math.abs(sum-(+o.subtotal))>0.5)w.push(`品項加總 $${sum} 和小計 $${o.subtotal} 不一致`);
     if(o.baseTotal==null&&o.subtotal!=null&&Math.abs((+o.subtotal+(+o.extra||0)-(+o.discount||0))-(+o.total))>0.5)w.push(`應付總額 $${o.total} 和小計不一致`);
     items.forEach(x=>{
-      if(x.gift||x.comp)return;             // 優惠贈品、店家招待 $0 是正常的
+      if(x.gift||x.comp||x.tierPerk)return; // 優惠贈品、店家招待、分級招待 $0 是正常的
       const id=baseId(String(x.id||'')),it=find(id);
       if(!(+x.qty>=1)||+x.qty>50)w.push(`「${x.name}」數量 ${x.qty} 異常`);
       if(!it||!(it.price>0))return;
@@ -2241,6 +2494,7 @@ function renderOrders(){
       <div>${items}</div>
       <div class="mu">${esc(opt)}${gear?(opt?'｜':'')+'配備：'+esc(gear):''}</div>
       ${o.note?`<div class="mu">備註：${esc(o.note)}</div>`:''}
+      ${o.tier?`<div style="background:#3d3000;color:#ffd76a;border:1px solid #e0b040;border-radius:8px;padding:5px 10px;font-weight:800;font-size:14px;margin:3px 0">⭐ ${esc(o.tier.name)}（第 ${(+o.tier.n||0)+1} 次訂餐）｜${esc(o.tier.label)}</div>`:''}
       ${(o.comps||[]).length?`<div style="background:#5a3d00;color:#ffd76a;border:1px solid #e0b040;border-radius:8px;padding:5px 10px;font-weight:800;font-size:14px;margin:3px 0">🎁 店家招待：${esc(compOrderTxt(o))}${o.compDisc&&!(o.comps||[]).some(c=>c.type==='cash'&&+c.amt===+o.compDisc)?`（實際折抵 $${o.compDisc}）`:''}${o.compUsed?'　<span style="font-weight:400">✅ 已使用</span>':''}${compDupTxt(o)}</div>`:''}
       ${o.promos?`<div style="color:var(--ok);font-size:13px;font-weight:700">🎉 優惠：${o.promos.map(p=>esc(p.name)+(p.amt?' -$'+p.amt:'')).join('、')}</div>`:''}
       ${o.status==='cancelled'&&o.voidReason?`<div class="mu" style="color:var(--bad)">拒單原因：${esc(o.voidReason)}（${esc(o.voidBy||'')} ${o.voidAt?fmtT(o.voidAt):''}）</div>`:''}
@@ -2270,7 +2524,7 @@ function renderOrders(){
   const y=$('mBox').scrollTop;
   $('mBox').innerHTML=`
    <div class="oh"><h3>📦 訂單管理</h3><button onclick="closeModal()">關閉</button></div>
-   <div class="ofl">${F.map(([k,t,n])=>`<button class="chip${ordFilter===k?' on':''}" onclick="setOrdFilter('${k}')">${t} ${n}</button>`).join('')}<button class="chip" style="border-color:#e0b040;color:#ffd76a" onclick="openCompList()">🎁 招待清單</button></div>
+   <div class="ofl">${F.map(([k,t,n])=>`<button class="chip${ordFilter===k?' on':''}" onclick="setOrdFilter('${k}')">${t} ${n}</button>`).join('')}<button class="chip" style="border-color:#e0b040;color:#ffd76a" onclick="openCompList()">🎁 招待清單</button><button class="chip" style="border-color:#e0b040;color:#ffd76a" onclick="openCustList()">⭐ 常客名單</button></div>
    ${cdShow&&ORDERS[cdShow.id]?`<div class="modal-tip" style="display:flex;align-items:center;gap:10px;justify-content:space-between;font-size:15px"><span>🖥 客人螢幕正在顯示 <b>#${esc(ORDERS[cdShow.id].no)}</b> 的訂單資訊</span><button class="oc-no" onclick="cdShowOrder(null)">取消顯示</button></div>`:''}
    ${sqBox('ord','搜尋訂單：單號、姓名、電話、餐點、備註（搜尋時會找全部狀態）',{item:'.oc',re:()=>renderOrders()})}
    ${cards||'<div style="text-align:center;color:var(--mu);padding:30px">目前沒有訂單</div>'}`;
@@ -2352,6 +2606,7 @@ function renderTrack(){
      ${o.notice?`<div class="modal-tip" style="border-left-color:var(--bad)">📢 店家更新（${fmtT(o.notice.at)}）：${esc(o.notice.text)}</div>`:''}
      <div class="rc-row"><span>訂購人</span><span>${esc(o.name)}</span></div>
      <div style="font-size:14px;line-height:1.7">${itemsBlock(o,true)}</div>
+     ${o.tier?`<div class="rc-row"><span>⭐ ${esc(o.tier.name)}</span><span style="color:#ffd76a">${esc(o.tier.label)}</span></div>`:''}
      ${(o.comps||[]).length?`<div class="rc-row"><span>🎁 店家招待</span><span style="color:#ffd76a">${esc(compOrderTxt(o))}</span></div>`:''}
      <div class="rc-row"><span>應付總額</span><span style="color:var(--ac);font-weight:800">$${o.total}（${esc(o.pay)}）</span></div>${refundsOf(o).length?`<div class="rc-row"><span>↩️ 店家已退款</span><span style="font-weight:800">$${refundedOf(o)}（${[...new Set(refundsOf(o).map(x=>x.pay==='LINE Pay'?'退回 LINE Pay':x.pay))].join('、')}）</span></div>`:''}</div>`;
   }).join('');
@@ -2477,6 +2732,7 @@ function annPromoBox(){
   return `<div class="fm-sec"><div class="fm-title">🎉 優惠文案（勾選後加入公告，文字可以先改）</div>
    ${L.map(r=>row(r.id,promoCopy(r),true)).join('')}
    ${row('_tail','✨ 優惠結帳時自動折抵，不用出示、不用輸入代碼',true)}
+   ${tierCfg().annLine?row('_vip',tierCfg().annLine,false):''}
    <div class="fm-row" style="gap:6px;flex-wrap:wrap;margin-top:6px">
     <button class="chip" style="background:var(--ac);color:#1a1204;font-weight:800" onclick="annAddPromo('pop')">⬆ 加到公告內容</button>
     <button class="chip" onclick="annAddPromo('bar')">⬆ 加到跑馬燈</button>
@@ -3226,7 +3482,8 @@ function checkBackupReminder(){
     if(days>=7)toast(`⚠ ${last?days+' 天':'還'}沒有備份資料，請到 後台管理 → 資料備份（建議設定每日自動備份）`);
   }).catch(()=>{});
 }
-function openMenuFolder(){
+function openMenuFolder(){if(isAdmin)return openMore();openMenuFolderOld()}
+function openMenuFolderOld(){
   if(!isAdmin||!isManager())return;
   viewingOrders=viewingStats=viewingTrack=false;
   $('mBox').className='m-box';
@@ -3239,7 +3496,28 @@ function openMenuFolder(){
    <div class="m-btns"><button class="btn-cancel" onclick="openAdminPanel()">返回</button></div>`;
   $('modal').classList.add('open');
 }
-function openAdminPanel(){
+/* 📁 更多：同類放在一起（店員只看得到能用的） */
+const MORE_GROUPS=[
+  ['📊 報表與紀錄',[['💵 日報表','openDayReport()',1],['📅 月度損益報告','openMonthReport()',1],['📊 營業統計','openStats()',1],['🗂 歷史訂單與匯出','openHistory()',1],['🧾 操作紀錄','openLogs()',1]]],
+  ['🍱 菜單與成本',[['✏️ 菜單編輯','openMenuEditor()',1],['🧮 成本計算表','ctOpen()',1],['🖨️ 菜單看板','mbOpen()',1]]],
+  ['🎉 行銷與客人',[['🎉 優惠活動','openPromos()',1],['📢 公告與跑馬燈','openNoticeSettings()',1],['🎁 客人招待清單','openCompList()',0],['⭐ 常客名單','openCustList()',0],['⭐ 常客分級與提示文字','openTierSettings()',1]]],
+  ['🏪 店務設定',[['⏰ 營業時間與公休日','openHoursSettings()',1],['🖨 出單設定（出單機、錢櫃）','openPrnSettings()',1],['🖥 客顯螢幕','openCdSettings()',1],['💾 資料備份','openBackup()',1]]],
+  ['👤 帳號',[['🚪 登出（'+'ROLE'+'）','doLogout()',0]]]
+];
+function openMore(){
+  if(!isAdmin)return;
+  viewingOrders=viewingStats=viewingTrack=false;
+  const mg=isManager();
+  const gs=MORE_GROUPS.map(([t,L])=>{
+    const its=L.filter(x=>mg||!x[2]);if(!its.length)return '';
+    return `<div class="more-g"><div class="more-t">${t}</div><div class="more-l">${its.map(([n,f])=>`<button class="opt-btn" onclick="${f}">${n.replace("ROLE",mg?'店長':'店員')}</button>`).join('')}</div></div>`;
+  }).join('');
+  $('mBox').className='m-box';
+  $('mBox').innerHTML=`<div class="oh"><h3>📁 更多</h3><button onclick="closeModal()">關閉</button></div>${gs}`;
+  $('modal').classList.add('open');
+}
+function openAdminPanel(){openMore()}
+function openAdminPanelOld(){
   if(!isAdmin||!isManager())return;
   viewingOrders=viewingStats=viewingTrack=false;
   $('mBox').className='m-box';
@@ -3252,6 +3530,8 @@ function openAdminPanel(){
     <button class="opt-btn" onclick="openMonthReport()">📅 月度損益報告</button>
     <button class="opt-btn" onclick="openPromos()">🎉 優惠活動</button>
     <button class="opt-btn" onclick="openCompList()">🎁 客人招待清單（補給、任選招待、折抵）</button>
+    <button class="opt-btn" onclick="openTierSettings()">⭐ 常客分級與提示文字</button>
+    <button class="opt-btn" onclick="openCustList()">⭐ 常客名單</button>
     <button class="opt-btn" onclick="openHoursSettings()">⏰ 營業時間與公休日</button>
     <button class="opt-btn" onclick="openNoticeSettings()">📢 公告與跑馬燈</button>
     <button class="opt-btn" onclick="openCdSettings()">🖥 客顯螢幕（第二螢幕）</button>
@@ -3955,7 +4235,8 @@ function prnReceiptRows(o){
   const adj=(+o.extra||0)-(+o.discount||0);
   (o.promos||[]).forEach(p=>R.push({l:'優惠 '+p.name,r:p.amt?'-$'+p.amt:'贈送',s:1}));
   (o.comps||[]).forEach(c=>R.push({l:'招待 '+c.label,r:c.type==='cash'?'-$'+Math.min(c.amt,o.compDisc||0):'贈送',s:1}));
-  const adj2=adj+(+o.promoDisc||0);
+  if(o.tier)R.push({l:o.tier.label,r:o.tierDisc?'-$'+o.tierDisc:'贈送',s:1});
+  const adj2=adj+(+o.promoDisc||0)+(+o.compDisc||0)+(+o.tierDisc||0);
   if(adj2)R.push({l:adj2>0?'加價':'折扣／折讓',r:(adj2>0?'+':'-')+'$'+Math.abs(adj2),s:1});
   R.push({l:'應付總額',r:'$'+o.total,s:2,b:true},{gap:4},{l:'付款方式',r:(o.pay||'')+(o.paid?'（已收）':'（未收）'),s:1});
   refundsOf(o).forEach(x=>R.push({l:'退款（'+(x.pay==='LINE Pay'?'退回LINE Pay':x.pay)+'）'+((x.items||[]).length?' '+x.items.map(i=>i.name+'×'+i.qty).join('、'):''),r:'-$'+x.amt,s:1}));
@@ -3966,7 +4247,9 @@ function prnReceiptRows(o){
     (o.extraPays||[]).forEach(x=>{R.push({l:(x.split?'　':'　加點 ')+x.pay,r:'$'+x.amt,s:1});if(x.pay==='現金'&&!x.split&&x.received!=null)R.push({l:'　　收到／找零',r:'$'+x.received+'／$'+(x.change||0),s:1})});
     if(+o.addDue>0)R.push({l:'　加點未收',r:'$'+o.addDue,s:1});
   }
-  R.push({t:[o.name,o.phone].filter(Boolean).join('　'),s:1},{dash:1},{t:'謝謝光臨，歡迎再來！',s:1,a:'c'});
+  R.push({t:[o.name,o.phone].filter(Boolean).join('　'),s:1},{dash:1});
+  if(tierCfg().receiptLine)R.push({t:tierCfg().receiptLine,s:1,a:'c'});
+  R.push({t:'謝謝光臨，歡迎再來！',s:1,a:'c'});
   return R;
 }
 /* 自動出單：客人下單 → 廚房單／收據（可複選）；現金結帳 → 彈開錢櫃 */
@@ -4124,7 +4407,7 @@ function startAlarm(){stopAlarm();alarmT=setInterval(()=>{if(isAdmin&&!muted&&ha
 function stopAlarm(){if(alarmT){clearInterval(alarmT);alarmT=null}}
 function updateSoundBtn(){
   const b=$('soundBtn'),ready=actx&&actx.state==='running';
-  b.textContent=muted?'🔕 提示音：關':(ready?'🔔 提示音：開':'🔇 點此啟用提示音');
+  b.textContent=muted?'🔕':(ready?'🔔':'🔇 點此啟用提示音');b.title=muted?'提示音：關（點一下打開）':'提示音：開（點一下關閉）';
   b.classList.toggle('pulse',!muted&&!ready);
 }
 function toggleSound(){
@@ -4356,6 +4639,7 @@ function salesOf(list){
   ok.forEach(o=>{
     const t=+o.total||0;r.revenue+=t;
     if((o.comps||[]).length){r.compN++;r.comp+=+o.compDisc||0}
+    if(o.tier){r.tierN=(r.tierN||0)+1;r.comp+=+o.tierDisc||0}
     const rf=refundsOf(o);
     if(rf.length){r.refundN++;rf.forEach(x=>{const v=+x.amt||0;r.refund+=v;r.revenue-=v;      // 部分退款：營收扣掉；退現金的從現金收入扣（收銀台現金對帳才會對）
       if(x.pay==='現金')r.cash-=v;else if(x.pay==='轉帳')r.transfer-=v;else if(x.pay==='LINE Pay')r.linepay-=v})}
@@ -5830,7 +6114,8 @@ async function renderDayReport(){
     <div class="fm-total" style="border:0;padding:0"><span>營收合計</span><b>${money(sales.revenue)}</b></div>
     ${L('有效訂單',sales.count+' 單')}${L('已拒單',sales.voided+' 單')}
     ${L('現金收入（已收款）',money(sales.cash))}${L('轉帳',money(sales.transfer))}${L(`Linepay　（手續費 ${rateTxt('Linepay')} ＝ ${money(F.fl)}）`,money(sales.linepay))}${L(`全支付　（手續費 ${rateTxt('全支付')} ＝ ${money(F.fa)}）`,money(sales.allpay))}
-    ${sales.compN?L(`🎁 客人招待（${sales.compN} 單；折抵已從營收扣除，招待品項以 $0 計）`,sales.comp?'－'+money(sales.comp):'—','color:#ffd76a'):''}
+    ${sales.tierN?L(`⭐ 分級招待（${sales.tierN} 單）`,'—','color:#ffd76a'):''}
+    ${sales.compN||sales.tierN?L(`🎁 招待折抵合計（已從營收扣除，招待品項以 $0 計）`,sales.comp?'－'+money(sales.comp):'—','color:#ffd76a'):''}
     ${sales.refund?L(`↩ 部分退款（${sales.refundN} 單，已從營收和各付款方式扣除）`,'－'+money(sales.refund),'color:var(--bad)'):''}
     ${L('手續費合計','－'+money(F.fee),'color:var(--bad)')}
     <div class="fm-total"><span>扣除手續費後營收</span><b>${money(F.net)}</b></div>
