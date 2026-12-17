@@ -1740,11 +1740,24 @@ function statSweep(){
   });
 }
 /* 從過去的訂單重新計算每位客人的訂餐次數 */
-async function tierRecount(){
-  if(!isManager()){alert('只有店長可以重新計算');return}
-  if(!confirm('從所有過去的訂單，重新計算每位客人的訂餐次數？\n（每天最多算 1 次，單筆滿 $'+tierCfg().countMin+' 才算；可能需要幾秒鐘）'))return;
-  toast('⏳ 計算中，請稍候…');
-  let all={};try{all=(await FB.get(FB.ref(FB.db,'orders'))).val()||{}}catch(e){alert('讀取訂單失敗：'+(e.code||e.message));return}
+/* 店家 POS 登入時自動做：每天一次，從所有過去的訂單算好每位客人的次數（客人輸入手機時就能直接知道是不是常客） */
+let TIER_AUTO=false;
+async function tierAutoBuild(){
+  if(TIER_AUTO||!isAdmin||!window.FB)return;TIER_AUTO=true;
+  try{
+    const m=(await FB.get(FB.ref(FB.db,'custPhones/_meta'))).val()||{},today=bizDay(svNow());
+    if(m.day===today)return;
+    const r=await tierRecount(false,true);
+    if(r&&r.n&&!m.day)toast(`⭐ 已從過去訂單整理好 ${r.n} 位客人的訂餐次數（${r.tier} 位常客以上）`);
+  }catch(e){TIER_AUTO=false}
+}
+async function tierRecount(back,silent){
+  if(!silent){
+    if(!isManager()){alert('只有店長可以重新計算');return}
+    if(!confirm('從所有過去的訂單，重新計算每位客人的訂餐次數？\n（每天最多算 1 次，單筆滿 $'+tierCfg().countMin+' 才算；可能需要幾秒鐘）'))return;
+    toast('⏳ 計算中，請稍候…');
+  }
+  let all={};try{all=(await FB.get(FB.ref(FB.db,'orders'))).val()||{}}catch(e){if(!silent)alert('讀取訂單失敗：'+(e.code||e.message));return}
   const min=tierCfg().countMin,today=bizStart(),G={},up={};
   Object.entries(all).forEach(([id,o])=>{
     if(!o||o.status==='cancelled'||!phoneOK(o.phone||''))return;
@@ -1759,10 +1772,14 @@ async function tierRecount(){
     const key=await compKeyOf(g.phone),days=Object.keys(g.days).sort(),n=days.length,lastDay=days[n-1];
     up['custStat/'+key]={n,lastDay};up['custPhones/'+key]={phone:g.phone,name:g.name,tot:g.tot,last:g.last,lastDay,n};
   }
-  try{await FB.update(FB.ref(FB.db),up)}catch(e){alert('寫入失敗：'+(e.code||e.message)+'\n（請確認 Firebase 規則已更新）');return}
+  up['custPhones/_meta']={day:bizDay(svNow()),at:Date.now(),n:Object.keys(G).length};
+  try{await FB.update(FB.ref(FB.db),up)}catch(e){if(!silent)alert('寫入失敗：'+(e.code||e.message)+'\n（請確認 Firebase 規則已更新）');return}
   const c=tierCfg(),cnt=t=>Object.values(G).filter(g=>Object.keys(g.days).length>=t.n).length;
+  const first=c.list.find(t=>t.on);
+  if(silent)return{n:Object.keys(G).length,tier:first?cnt(first):0};
   logAct('常客分級',null,'',`重新計算訂餐次數：${Object.keys(G).length} 位客人`);
-  alert(`✅ 計算完成：共 ${Object.keys(G).length} 位客人\n`+c.list.map(t=>`${t.name}（${t.n} 次以上）：${cnt(t)} 位${t.on?'':'（未開啟）'}`).join('\n'));
+  alert(`✅ 計算完成：共 ${Object.keys(G).length} 位客人\n`+c.list.map(t=>`${t.name}（${t.n} 次以上）：${cnt(t)} 位${t.on?'':'（未開啟）'}`).join('\n')+(Object.keys(G).length?'':'\n\n（找不到有手機號碼、單筆滿 $'+min+' 的訂單）'));
+  if(back)openCustList();
 }
 /* ----- 後台：⭐ 常客分級與提示文字 ----- */
 let TE=null;
@@ -1825,7 +1842,9 @@ async function openCustList(){
   viewingOrders=viewingStats=viewingTrack=false;$('mBox').className='m-box wide';$('modal').classList.add('open');
   $('mBox').innerHTML=`<div class="oh"><h3>⭐ 常客名單</h3><button onclick="closeModal()">關閉</button></div><div style="text-align:center;color:var(--mu);padding:20px">讀取中…</div>`;
   let v={};try{v=(await FB.get(FB.ref(FB.db,'custPhones'))).val()||{}}catch(e){$('mBox').innerHTML=`<div class="oh"><h3>⭐ 常客名單</h3><button onclick="closeModal()">關閉</button></div><div class="modal-tip">讀取失敗：${esc(e.code||e.message)}（請確認 Firebase 規則已更新）</div>`;return}
-  CUL=Object.entries(v).map(([key,x])=>({key,...x})).filter(x=>x.phone);renderCustList();
+  CUL=Object.entries(v).filter(([key])=>key!=='_meta').map(([key,x])=>({key,...x})).filter(x=>x.phone);
+  if(!CUL.length&&!v._meta){$('mBox').innerHTML=`<div class="oh"><h3>⭐ 常客名單</h3><button onclick="closeModal()">關閉</button></div><div style="text-align:center;color:var(--mu);padding:20px">⏳ 第一次使用，正在從過去的訂單整理客人資料…</div>`;const r=await tierRecount(false,true);if(!r){$('mBox').innerHTML=`<div class="oh"><h3>⭐ 常客名單</h3><button onclick="closeModal()">關閉</button></div><div class="modal-tip">整理失敗：請確認 Firebase 規則已更新後再試一次</div>`;return}return openCustList()}
+  renderCustList();
 }
 function renderCustList(){
   const now=svNow(),q=sqNorm(CUF.q||''),D=864e5;
@@ -1837,10 +1856,10 @@ function renderCustList(){
     <div style="font-size:13.5px;margin-top:3px">訂餐 <b>${n}</b> 次｜累計 $${Math.round(+x.tot||0)}｜最後一次 ${x.last?fmtDT(+x.last).slice(0,10)+`（${days} 天前）`:'—'}${nx?`｜再 ${nx.n-n} 次升級「${esc(nx.name)}」`:''}</div>
     <div class="chips" style="margin-top:6px"><button class="chip sm" onclick="openCompNew({phone:'${esc(x.phone)}',name:${esc(JSON.stringify(x.name||''))},back:'cust'})">🎁 送招待</button></div></div>`}).join('');
   $('mBox').innerHTML=`<div class="oh"><h3>⭐ 常客名單</h3><button onclick="closeModal()">關閉</button></div>
-   <div class="fm-row" style="gap:6px;flex-wrap:wrap">${tabs.map(([k,t])=>`<button class="chip${CUF.tab===k?' on':''}" onclick="CUF.tab='${k}';renderCustList()">${t} ${CUL.filter(x=>inTab(x,k)).length}</button>`).join('')}${isManager()?`<button class="chip" onclick="openTierSettings()">⚙ 分級設定</button>`:''}</div>
+   <div class="fm-row" style="gap:6px;flex-wrap:wrap">${tabs.map(([k,t])=>`<button class="chip${CUF.tab===k?' on':''}" onclick="CUF.tab='${k}';renderCustList()">${t} ${CUL.filter(x=>inTab(x,k)).length}</button>`).join('')}${isManager()?`<button class="chip" onclick="tierRecount(true)">🔄 從過去訂單重新抓取</button><button class="chip" onclick="openTierSettings()">⚙ 分級設定</button>`:''}</div>
    <div class="fm-row"><input id="cuQ" value="${esc(CUF.q)}" placeholder="🔍 搜尋手機、稱呼" oninput="CUF.q=this.value;clearTimeout(window._cuT);window._cuT=setTimeout(()=>{renderCustList();const e=$('cuQ');if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length)}},300)"></div>
    <div class="mu" style="font-size:12.5px;margin-bottom:6px">「久沒來的老客人」＝訂過 3 次以上、超過 30 天沒來；可以送一份招待請他回來。</div>
-   ${rows||'<div style="text-align:center;color:var(--mu);padding:24px">沒有資料（第一次使用請到「⚙ 分級設定」按「從過去訂單重新計算次數」）</div>'}`;
+   ${rows||(CUL.length?'<div style="text-align:center;color:var(--mu);padding:24px">這個分類目前沒有客人</div>':`<div style="text-align:center;padding:24px"><div class="mu" style="margin-bottom:10px">還沒有客人資料：第一次使用要從過去的訂單抓取一次</div>${isManager()?'<button class="btn-confirm" style="max-width:320px" onclick="tierRecount(true)">🔄 從過去訂單抓出常客</button>':'<div class="mu">請用店長帳號按「從過去訂單重新抓取」</div>'}</div>`)}`;
 }
 
 /* ===== 常客辨識：用電話辨識（只有店家端查得到，不會把客人資料給別人看） ===== */
@@ -2306,7 +2325,7 @@ async function onAuth(user){
     }
     ROLE=r;
     muted=false;localStorage.removeItem('alarm_muted');
-    isAdmin=true;setAdminUI(true);startOrders();dlvWatchStart();startAlarm();keepAwake();updateSoundBtn();
+    isAdmin=true;setAdminUI(true);startOrders();dlvWatchStart();setTimeout(tierAutoBuild,4000);startAlarm();keepAwake();updateSoundBtn();
     toast(isManager()?'已登入：店長':'已登入：店員（可接單、結帳；無法刪單與查看統計）');
     setTimeout(checkOpenReminder,5000);
     setTimeout(prnAutoTest,3000);
