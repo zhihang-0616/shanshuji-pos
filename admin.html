@@ -1399,6 +1399,209 @@ function timeSlots(full){
   }
   return out;
 }
+/* ===== 🎁 客人專屬招待（補給品項／任選招待／折抵現金）：用手機號碼綁定，存在 comps/<加密手機>/<編號> =====
+   手機號碼加密（SHA-256）後才當作索引，資料裡只有「招待什麼」，不放完整電話；完整電話另外存在只有店家看得到的 compPhones */
+const COMP_DAYS=30;
+async function compKeyOf(phone){
+  const d=phoneKey(phone);if(d.length<10)return '';
+  const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('qzx-comp:'+d));
+  return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,32);
+}
+const compActive=c=>!!c&&c.status==='open'&&(!+c.exp||+c.exp>svNow());
+function compLabel(c){
+  if(!c)return '';
+  if(c.type==='item')return `補給：${c.itemName||'品項'} ×${Math.max(1,+c.qty||1)}`;
+  if(c.type==='pick')return `招待：$${+c.max||0} 以下任選 ${Math.max(1,+c.qty||1)} 份`;
+  if(c.type==='cash')return `折抵 $${+c.amt||0}`;
+  return '招待';
+}
+const compIc=t=>({item:'🧾',pick:'🎁',cash:'💵'}[t]||'🎁');
+let CMP=null;           // 目前結帳這支手機的招待 {phone,key,list,pick:{cid:品項id}}
+let CMP_BUSY='';
+async function compLoad(phone){
+  if(!phoneOK(phone)){CMP=null;return}
+  if(CMP&&CMP.phone===phone)return;
+  const key=await compKeyOf(phone);if(!key)return;
+  let v={};try{v=(await FB.get(FB.ref(FB.db,'comps/'+key))).val()||{}}catch(e){}
+  if(CK.phone!==phone)return;
+  CMP={phone,key,list:Object.entries(v).map(([cid,c])=>({...c,cid})).filter(compActive).sort((a,b)=>(a.at||0)-(b.at||0)),pick:{}};
+}
+async function compOnPhone(){
+  const ph=CK.phone,had=!!(CMP&&CMP.list.length);
+  if(!phoneOK(ph)){if(CMP){CMP=null;if(had&&$('ckRowPhone'))renderCheckout()}return}
+  if(CMP&&CMP.phone===ph)return;
+  if(CMP_BUSY===ph)return;CMP_BUSY=ph;
+  try{await compLoad(ph)}finally{CMP_BUSY=''}
+  if(CK.phone!==ph||!$('ckRowPhone'))return;
+  const has=!!(CMP&&CMP.list.length);
+  if(has||had){renderCheckout();if(has){toast('🎁 這支手機有店家的招待！');setTimeout(()=>{const b=$('compBox');if(b)b.scrollIntoView({behavior:'smooth',block:'center'})},250)}}
+}
+const compPickable=c=>promoItems().filter(i=>(+i.price||0)>0&&(+i.price||0)<=(+c.max||0)&&!['s1','s2','s3'].includes(i.id)&&pzItemOK(i.id)).sort((a,b)=>a.price-b.price);
+function compApplied(){
+  if(!CMP||!CMP.list.length)return{list:[],cash:0};
+  const list=CMP.list.filter(c=>c.type!=='pick'||CMP.pick[c.cid]);
+  return{list,cash:list.filter(c=>c.type==='cash').reduce((a,c)=>a+(+c.amt||0),0)};
+}
+function compBoxHtml(){
+  if(!CMP||!CMP.list.length||CMP.phone!==CK.phone)return '';
+  const msgs=[...new Set(CMP.list.map(c=>String(c.msg||'').trim()).filter(Boolean))];
+  const row=c=>{
+    let h=`<div style="padding:7px 0;border-top:1px dashed rgba(255,215,106,.35)"><div style="font-weight:800">${compIc(c.type)} ${esc(compLabel(c))}</div>`;
+    if(c.type==='item')h+=`<div class="mu" style="font-size:12.5px">店家會隨餐一起附上，不用另外點</div>`;
+    if(c.type==='cash')h+=`<div class="mu" style="font-size:12.5px">本單自動扣除（超過本單金額的部分不保留）</div>`;
+    if(c.type==='pick'){
+      const sel=CMP.pick[c.cid],it=sel&&find(sel);
+      if(it)h+=`<div style="margin-top:4px">✅ 已選：<b>${esc(it.name)}</b> <button class="chip sm" onclick="compPick('${c.cid}','')">更換</button></div>`;
+      else{const L=compPickable(c);h+=L.length?`<div class="mu" style="font-size:12.5px;margin:3px 0">請點一個想要的品項（免費）；不選的話可以留到下次用：</div><div class="chips">${L.map(i=>`<button class="chip sm" onclick="compPick('${c.cid}','${i.id}')">${esc(i.name)} <span class="mu">$${i.price}</span></button>`).join('')}</div>`:'<div class="mu" style="font-size:12.5px">目前沒有可選的品項，可以下次再用</div>'}
+    }
+    if(+c.exp)h+=`<div class="mu" style="font-size:12px">有效到 ${esc(ymdOf(+c.exp).slice(5).replace('-','/'))}</div>`;
+    return h+'</div>';
+  };
+  return `<div id="compBox" style="margin:2px 0 10px;padding:10px 12px;border-radius:12px;border:1.5px solid #e0b040;background:linear-gradient(160deg,rgba(90,60,0,.55),rgba(40,22,4,.8));text-align:left">
+    <div style="font-size:16px;font-weight:900;color:#ffd76a">🎁 店家給您的招待</div>
+    ${msgs.map(m=>`<div style="font-size:14px;margin:4px 0;color:#fff">「${esc(m)}」</div>`).join('')}
+    ${CMP.list.map(row).join('')}</div>`;
+}
+function compPick(cid,id){if(!CMP)return;CMP.pick[cid]=id;renderCheckout();setTimeout(()=>{const b=$('compBox');if(b)b.scrollIntoView({block:'center'})},60)}
+function compTotalsHtml(t){
+  if(!t.comp||!t.comp.list.length)return '';
+  return t.comp.list.map(c=>{
+    if(c.type==='cash')return `<div class="fm-line" style="color:#ffd76a"><span>🎁 招待折抵</span><span>-$${Math.min(+c.amt||0,t.compDisc)}</span></div>`;
+    if(c.type==='pick'){const it=find(CMP.pick[c.cid]);return `<div class="fm-line" style="color:#ffd76a"><span>🎁 招待：${esc(it?it.name:'')} ×${Math.max(1,+c.qty||1)}</span><span>$0</span></div>`}
+    return `<div class="fm-line" style="color:#ffd76a"><span>🧾 ${esc(compLabel(c))}</span><span>店家附上</span></div>`;
+  }).join('');
+}
+const compOrderTxt=o=>(o.comps||[]).map(c=>c.label).join('｜');
+function compDupTxt(o){
+  const d=Object.entries(ORDERS||{}).filter(([k,x])=>k!==o.id&&x&&x.status!=='cancelled'&&(x.comps||[]).some(c=>(o.comps||[]).some(y=>y.cid===c.cid)));
+  return d.length?`<br><span style="color:#ff9b8a">⚠ 同一筆招待也在 #${d.map(([,x])=>esc(x.no)).join('、#')} 使用，請確認</span>`:'';
+}
+/* 已取餐 → 自動把這張單用到的招待標成「已使用」（只有店家端會做） */
+const COMP_SWEEP={};
+function compSweep(){
+  if(!isAdmin||!window.FB)return;
+  Object.entries(ORDERS||{}).forEach(([id,o])=>{
+    if(!o||o.status!=='picked'||!o.compKey||!(o.comps||[]).length||o.compUsed||COMP_SWEEP[id])return;
+    COMP_SWEEP[id]=1;const t=Date.now(),up={};
+    o.comps.forEach(c=>{const p='comps/'+o.compKey+'/'+c.cid+'/';up[p+'status']='used';up[p+'usedAt']=t;up[p+'usedNo']=o.no||'';up[p+'usedOrder']=id});
+    up['orders/'+id+'/compUsed']=true;
+    FB.update(FB.ref(FB.db),up).catch(()=>{delete COMP_SWEEP[id]});
+  });
+}
+/* ----- 店家：新增／修改招待 ----- */
+let CN=null;
+const ymdOf=ms=>{const d=new Date(ms);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+function fmtPh(v){const d=String(v||'').replace(/\D/g,'').slice(0,10);return d.length>7?d.slice(0,4)+'-'+d.slice(4,7)+'-'+d.slice(7):d.length>4?d.slice(0,4)+'-'+d.slice(4):d}
+function openCompNew(pre){
+  if(!isAdmin)return;pre=pre||{};
+  CN={key:null,cid:null,phone:fmtPh(pre.phone||''),name:pre.name&&pre.name!=='現場客'?pre.name:'',type:'item',item:'',itemName:'',qty:1,max:25,amt:30,msg:'',expD:ymdOf(Date.now()+COMP_DAYS*864e5),fromNo:pre.fromNo||'',back:pre.back||''};
+  renderCompForm();
+}
+function renderCompForm(){
+  const c=CN,its=promoItems();
+  const tc=(v,lab)=>`<button class="chip${c.type===v?' on':''}" onclick="CN.type='${v}';renderCompForm()">${lab}</button>`;
+  const num=(k,w)=>`<input type="number" min="1" inputmode="numeric" style="width:${w||90}px;flex:0 0 ${w||90}px" value="${esc(c[k])}" oninput="CN.${k}=this.value">`;
+  let body='';
+  if(c.type==='item')body=`<div class="fm-row"><b>品項</b><select style="flex:1" onchange="CN.item=this.value;CN.itemName=this.value?(find(this.value)||{}).name:'';renderCompForm()"><option value="">－ 從菜單選 －</option>${its.map(i=>`<option value="${i.id}"${c.item===i.id?' selected':''}>${esc(i.name)}</option>`).join('')}</select></div>
+     <div class="fm-row"><b>或自己輸入</b><input value="${esc(c.itemName)}" placeholder="例如：豆皮" oninput="CN.itemName=this.value;CN.item=''"></div>
+     <div class="fm-row"><b>份數</b>${num('qty',80)}<span>份</span></div>`;
+  if(c.type==='pick')body=`<div class="fm-row"><b>金額上限</b>${num('max')}<span>元以下的品項任選</span></div>
+     <div class="chips" style="margin:-2px 0 8px">${[20,25,30,40,50].map(v=>`<button class="chip sm${+c.max===v?' on':''}" onclick="CN.max=${v};renderCompForm()">$${v} 以下</button>`).join('')}</div>
+     <div class="fm-row"><b>份數</b>${num('qty',80)}<span>份</span></div>
+     <div class="mu" style="font-size:12.5px">目前 $${+c.max||0} 以下可選：${esc(compPickable(c).map(i=>i.name).join('、'))||'（沒有）'}</div>`;
+  if(c.type==='cash')body=`<div class="fm-row"><b>折抵金額</b>${num('amt')}<span>元（下次消費自動扣除）</span></div>
+     <div class="chips">${[20,30,50,100].map(v=>`<button class="chip sm${+c.amt===v?' on':''}" onclick="CN.amt=${v};renderCompForm()">$${v}</button>`).join('')}</div>`;
+  const nm=c.type==='item'?(c.itemName||'＿＿'):'';
+  const sug=[c.type==='item'?`上次漏給您「${nm}」，真的很抱歉，這次一起補給您 🙏`:c.type==='pick'?`上次讓您久等了，真的很抱歉，這次招待您一份小菜 🙏`:`感謝您的包容，這次幫您折抵 $${+c.amt||0} 🙏`,'謝謝您一直以來的支持，這次小小招待您 ❤️'];
+  window._cnSug=sug;
+  const back=c.back==='list'||c.cid?'openCompList()':'closeModal()';
+  $('mBox').className='m-box';
+  $('mBox').innerHTML=`<div class="oh"><h3>🎁 ${c.cid?'修改':'新增'}客人招待</h3><button onclick="${back}">返回</button></div>
+   <div class="fm-sec">
+    <div class="fm-row"><b>客人手機*</b><input inputmode="numeric" maxlength="12" value="${esc(c.phone)}" ${c.cid?'disabled':''} placeholder="0912-345-678" oninput="this.value=fmtPh(this.value);CN.phone=this.value"></div>
+    <div class="fm-row"><b>客人稱呼</b><input value="${esc(c.name)}" placeholder="選填，方便你在清單辨認" oninput="CN.name=this.value"></div>
+    ${c.fromNo?`<div class="mu" style="font-size:12.5px">來自訂單 #${esc(c.fromNo)}</div>`:''}
+   </div>
+   <div class="fm-sec"><div class="fm-title">招待方式</div>
+    <div class="chips">${tc('item','🧾 補給品項')}${tc('pick','🎁 任選招待')}${tc('cash','💵 折抵現金')}</div>
+    <div style="margin-top:8px">${body}</div></div>
+   <div class="fm-sec"><div class="fm-title">給客人的話（客人點餐時看得到）</div>
+    <textarea id="cnMsg" rows="2" maxlength="80" style="width:100%;box-sizing:border-box;background:var(--s2);color:var(--tx);border:1px solid var(--ln);border-radius:8px;padding:8px;font:inherit" placeholder="例如：上次漏給您豆皮，真的很抱歉 🙏" oninput="CN.msg=this.value">${esc(c.msg)}</textarea>
+    <div class="chips" style="margin-top:4px">${sug.map((t,i)=>`<button class="chip sm" onclick="CN.msg=window._cnSug[${i}];renderCompForm()">${esc(t.slice(0,18))}…</button>`).join('')}</div></div>
+   <div class="fm-sec"><div class="fm-row"><b>使用期限</b><input type="date" value="${esc(c.expD)}" onchange="CN.expD=this.value" style="max-width:170px" ${c.expD?'':'disabled'}><label style="display:flex;align-items:center;gap:6px;white-space:nowrap"><input type="checkbox" ${c.expD?'':'checked'} onchange="CN.expD=this.checked?'':ymdOf(Date.now()+COMP_DAYS*864e5);renderCompForm()" style="width:18px;height:18px;flex:0 0 18px">不限期限</label></div>
+    <div class="mu" style="font-size:12.5px">預設 ${COMP_DAYS} 天內有效。客人輸入這支手機點餐時會自動跳出；取餐後自動標成「已使用」。</div></div>
+   <div class="m-btns"><button class="btn-cancel" onclick="${back}">取消</button><button class="btn-confirm" onclick="compSave()">💾 儲存招待</button></div>`;
+  $('modal').classList.add('open');
+}
+async function compSave(){
+  const c=CN;
+  if(!phoneOK(c.phone)){alert('請輸入正確的客人手機（09XX-XXX-XXX）');return}
+  const rec={type:c.type,name:String(c.name||'').trim(),tail:phoneKey(c.phone).slice(-3),msg:String(c.msg||'').trim(),fromNo:c.fromNo||'',
+    exp:c.expD?new Date(c.expD+'T23:59:59').getTime():0};
+  if(c.type==='item'){const nm=String(c.itemName||'').trim();if(!nm){alert('請選擇或輸入要補給的品項');return}rec.itemName=nm;rec.item=c.item||'';rec.qty=Math.max(1,parseInt(c.qty)||1)}
+  if(c.type==='pick'){rec.max=Math.round(+c.max||0);if(!(rec.max>0)){alert('請輸入任選招待的金額上限');return}rec.qty=Math.max(1,parseInt(c.qty)||1)}
+  if(c.type==='cash'){rec.amt=Math.round(+c.amt||0);if(!(rec.amt>0)){alert('請輸入折抵金額');return}}
+  if(rec.exp&&rec.exp<Date.now()){alert('使用期限不能早於今天');return}
+  try{
+    const key=c.key||await compKeyOf(c.phone);
+    if(c.cid){
+      const old=((COMPL&&COMPL.rows.find(r=>r.cid===c.cid))||{}).raw||{};
+      const nr={...old,...rec,status:old.status||'open',at:old.at||Date.now(),by:old.by||whoAmI(),editedAt:Date.now(),editedBy:whoAmI()};
+      ['itemName','item','qty','max','amt'].forEach(k=>{if(!(k in rec))delete nr[k]});
+      await FB.set(FB.ref(FB.db,'comps/'+key+'/'+c.cid),nr);
+    }else{rec.status='open';rec.at=Date.now();rec.by=whoAmI();await FB.set(FB.push(FB.ref(FB.db,'comps/'+key)),rec)}
+    await FB.set(FB.ref(FB.db,'compPhones/'+key),{phone:c.phone,name:rec.name||'',at:Date.now()});
+    logAct('客人招待',null,c.fromNo||'',`${c.cid?'修改':'新增'}：${c.phone}　${compLabel(rec)}`);
+    if(CMP&&CMP.key===key)CMP=null;
+    toast('✅ 已儲存招待：'+compLabel(rec));
+    if(c.back==='list'||c.cid)openCompList();else closeModal();
+  }catch(e){alert('儲存失敗：'+(e.code||e.message)+'\n（請確認 Firebase 規則已更新）')}
+}
+/* ----- 店家：招待清單 ----- */
+let COMPL=null,CL={tab:'open',q:''};
+async function openCompList(){
+  if(!isAdmin)return;
+  viewingOrders=viewingStats=viewingTrack=false;$('mBox').className='m-box wide';$('modal').classList.add('open');
+  $('mBox').innerHTML=`<div class="oh"><h3>🎁 客人招待清單</h3><button onclick="closeModal()">關閉</button></div><div style="text-align:center;color:var(--mu);padding:20px">讀取中…</div>`;
+  let v={},ph={};
+  try{v=(await FB.get(FB.ref(FB.db,'comps'))).val()||{};ph=(await FB.get(FB.ref(FB.db,'compPhones'))).val()||{}}
+  catch(e){$('mBox').innerHTML=`<div class="oh"><h3>🎁 客人招待清單</h3><button onclick="closeModal()">關閉</button></div><div class="modal-tip">讀取失敗：${esc(e.code||e.message)}（請確認 Firebase 規則已更新）</div>`;return}
+  const rows=[];Object.entries(v).forEach(([key,m])=>Object.entries(m||{}).forEach(([cid,c])=>{if(c&&typeof c==='object')rows.push({key,cid,raw:c,...c,phone:(ph[key]||{}).phone||('***'+(c.tail||'')),pname:c.name||(ph[key]||{}).name||''})}));
+  rows.sort((a,b)=>(b.at||0)-(a.at||0));COMPL={rows};renderCompList();
+}
+function compState(r){return r.status==='used'?'used':r.status==='void'?'void':(+r.exp&&+r.exp<svNow())?'exp':'open'}
+function compInTab(r,k){const s=compState(r);return k==='all'||(k==='open'?s==='open':k==='used'?s==='used':(s==='exp'||s==='void'))}
+function renderCompList(){
+  const R=COMPL.rows,q=sqNorm(CL.q||'');
+  const tabs=[['open','未使用'],['used','已使用'],['off','已過期・作廢'],['all','全部']];
+  const L=R.filter(r=>compInTab(r,CL.tab)&&(!q||sqNorm(r.phone+' '+r.pname+' '+compLabel(r)+' '+(r.msg||'')).includes(q)));
+  const st={open:'<span style="color:var(--ok)">未使用</span>',used:'已使用',exp:'<span style="color:var(--bad)">已過期</span>',void:'<span style="color:var(--bad)">已作廢</span>'};
+  const rows=L.map(r=>{const s=compState(r),i=R.indexOf(r);return `<div class="fm-sec" style="padding:10px 12px;margin-bottom:8px">
+    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${compIc(r.type)} ${esc(compLabel(r))}</b><span>${st[s]}</span></div>
+    <div style="font-size:13.5px;margin-top:2px">📱 ${esc(r.phone)}${r.pname?'　'+esc(r.pname):''}</div>
+    ${r.msg?`<div class="mu" style="font-size:12.5px">「${esc(r.msg)}」</div>`:''}
+    <div class="mu" style="font-size:12px">${fmtDT(r.at||0)} 建立${r.fromNo?'（訂單 #'+esc(r.fromNo)+'）':''}${+r.exp?'｜有效到 '+esc(ymdOf(+r.exp)):'｜不限期限'}${r.usedAt?'｜'+fmtDT(r.usedAt)+' 使用'+(r.usedNo?'（#'+esc(r.usedNo)+'）':''):''}</div>
+    <div class="chips" style="margin-top:6px"><button class="chip sm" onclick="compEdit(${i})">✏️ 修改</button>${s==='open'?`<button class="chip sm" onclick="compSet(${i},'used')">✅ 標記已使用</button><button class="chip sm" onclick="compSet(${i},'void')">🚫 作廢</button>`:`<button class="chip sm" onclick="compSet(${i},'open')">↩ 恢復成未使用</button>`}<button class="chip sm" style="color:var(--bad)" onclick="compDel(${i})">🗑 刪除</button></div></div>`}).join('');
+  $('mBox').innerHTML=`<div class="oh"><h3>🎁 客人招待清單</h3><button onclick="closeModal()">關閉</button></div>
+   <div class="fm-row" style="gap:6px;flex-wrap:wrap"><button class="chip" style="background:var(--ac);color:#1a1204;font-weight:800" onclick="openCompNew({back:'list'})">＋ 新增招待</button>${tabs.map(([k,t])=>`<button class="chip${CL.tab===k?' on':''}" onclick="CL.tab='${k}';renderCompList()">${t} ${R.filter(r=>compInTab(r,k)).length}</button>`).join('')}</div>
+   <div class="fm-row"><input id="clQ" value="${esc(CL.q)}" placeholder="🔍 搜尋手機、稱呼、招待內容" oninput="CL.q=this.value;clearTimeout(window._clT);window._clT=setTimeout(()=>{renderCompList();const e=$('clQ');if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length)}},300)"></div>
+   ${rows||'<div style="text-align:center;color:var(--mu);padding:24px">沒有資料</div>'}`;
+}
+function compEdit(i){
+  const r=COMPL.rows[i];if(!r)return;
+  CN={key:r.key,cid:r.cid,phone:r.phone,name:r.pname,type:r.type,item:r.item||'',itemName:r.itemName||'',qty:r.qty||1,max:r.max||25,amt:r.amt||30,msg:r.msg||'',expD:+r.exp?ymdOf(+r.exp):'',fromNo:r.fromNo||'',back:'list'};
+  renderCompForm();
+}
+async function compSet(i,st){
+  const r=COMPL.rows[i];if(!r)return;
+  const up={status:st};if(st==='used'){up.usedAt=Date.now();up.usedBy=whoAmI()}if(st==='open'){up.usedAt=null;up.usedNo=null;up.usedOrder=null}
+  try{await FB.update(FB.ref(FB.db,'comps/'+r.key+'/'+r.cid),up);logAct('客人招待',null,'',`${r.phone} ${compLabel(r)} → ${{used:'已使用',void:'作廢',open:'恢復未使用'}[st]}`);openCompList()}catch(e){alert('更新失敗：'+(e.code||e.message))}
+}
+async function compDel(i){
+  const r=COMPL.rows[i];if(!r||!confirm(`刪除這筆招待？\n${r.phone}　${compLabel(r)}`))return;
+  try{await FB.remove(FB.ref(FB.db,'comps/'+r.key+'/'+r.cid));logAct('客人招待',null,'',`刪除：${r.phone} ${compLabel(r)}`);openCompList()}catch(e){alert('刪除失敗：'+(e.code||e.message))}
+}
+
 /* ===== 常客辨識：用電話辨識（只有店家端查得到，不會把客人資料給別人看） ===== */
 const CUST={};
 const phoneKey=p=>String(p||'').replace(/\D/g,'');
@@ -1496,6 +1699,7 @@ function fmtPhone(el){
   else if(d.length>4)s=d.slice(0,4)+'-'+d.slice(4);
   el.value=s;CK.phone=s;
   if(isAdmin)checkCust();
+  compOnPhone();
 }
 const phoneOK=p=>/^09\d{2}-\d{3}-\d{3}$/.test(p);
 const loose=()=>isAdmin||CK.walkin;
@@ -1508,12 +1712,13 @@ function calcTotals(){
   const extra=5*CK.people.filter(p=>p.flavor==='泰式+5元').length;
   const promo=promoCalc(cart,promoCh());
   let total=sub+extra-promo.disc;
+  const comp=compApplied(),compDisc=Math.min(Math.max(0,total),comp.cash);total-=compDisc;      // 🎁 招待折抵
   if(isAdmin){
     const p=Math.min(100,Math.max(0,parseFloat(CK.pct)||0));
     total=Math.round(total*p/100)-(parseFloat(CK.off)||0);
   }
   const base=sub+extra;
-  return{sub,extra,promo,disc:Math.max(0,base-Math.max(0,total)),total:Math.max(0,total)};
+  return{sub,extra,promo,comp,compDisc,disc:Math.max(0,base-Math.max(0,total)),total:Math.max(0,total)};
 }
 function promoLinesHtml(P,cls){                         // 購物車、結帳畫面共用：優惠折抵、贈品、再買多少可享
   if(!P)return '';
@@ -1603,6 +1808,7 @@ function renderCheckout(){
     <div class="fm-err">請輸入訂購人姓名</div>
     <div class="fm-row${e&&!phoneValid()?' err':''}" id="ckRowPhone"><b>電話${loose()?'':'*'}</b><input value="${esc(CK.phone)}" inputmode="numeric" maxlength="12" placeholder="${loose()?'選填 0912-345-678':'例如: 0912-345-678'}" oninput="fmtPhone(this)"></div>
     <div class="fm-err">電話格式需為 09XX-XXX-XXX</div>
+    ${compBoxHtml()}
     ${isAdmin?'<div id="custBox"></div>':''}
     <div class="fm-row${e&&!timeOK()?' err':''}" id="ckRowTime"><b>取餐時間*</b>
      ${timeField('ck','ckTime24',slots)}</div>
@@ -1624,6 +1830,7 @@ function renderCheckout(){
     <div class="fm-line"><span>小計金額:</span><span>$${t.sub}</span></div>
     ${t.extra?`<div class="fm-line"><span>口味加價 (泰式):</span><span>+$${t.extra}</span></div>`:''}
     ${promoLinesHtml(t.promo,'ck')}
+    ${compTotalsHtml(t)}
     ${isAdmin?`<div class="fm-row"><b style="width:auto">折扣(%數)</b><input type="number" min="0" max="100" value="${CK.pct}" oninput="CK.pct=this.value;updateTotal()"><b style="width:auto">折讓(-$)</b><input type="number" min="0" value="${CK.off}" oninput="CK.off=this.value;updateTotal()"></div>`:''}
     <div class="fm-total"><span>應付總額:</span><b id="fmTot">$${t.total}</b></div>
     <div class="chips">${['現金','轉帳','Linepay','全支付'].map(v=>chip('pay',v)).join('')}</div>
@@ -1633,6 +1840,7 @@ function renderCheckout(){
    </div>
    <div class="m-btns"><button class="btn-cancel" onclick="closeModal()">上一步</button><button class="btn-confirm" onclick="submitCheckout()">下一步</button></div>`;
   ckPin();
+  if(CK.phone&&phoneOK(CK.phone)&&(!CMP||CMP.phone!==CK.phone))setTimeout(compOnPhone,0);   // 已經帶入手機（例如上次記住的）也查招待
 }
 function ckPin(){                                       // 讓紅色清單固定在標題下方，往下捲也看得到
   const xh=document.querySelector('#mBox .xhead'),m=$('ckMiss');if(!xh||!m)return;
@@ -1653,6 +1861,17 @@ function submitCheckout(){
     subtotal:t.sub,extra:t.extra,discount:t.disc,total:t.total
   };
   if(t.promo.lines.length||t.promo.gifts.length){window.pendingOrder.promos=promoSummary(t.promo);window.pendingOrder.promoDisc=t.promo.disc}
+  if(t.comp&&t.comp.list.length&&CMP){          // 🎁 招待：任選的品項以 $0 加進訂單；補給、折抵記在訂單上
+    const po=window.pendingOrder;po.compKey=CMP.key;po.comps=[];
+    t.comp.list.forEach(c=>{
+      const e={cid:c.cid,type:c.type,label:compLabel(c)};
+      if(c.type==='item'){e.item=c.itemName||'';e.qty=Math.max(1,+c.qty||1)}
+      if(c.type==='cash')e.amt=+c.amt||0;
+      if(c.type==='pick'){const it=find(CMP.pick[c.cid]);if(!it)return;const q=Math.max(1,+c.qty||1);e.label=`招待：${it.name} ×${q}（$${c.max} 以下任選）`;po.items.push({id:'comp_'+it.id,src:it.id,name:it.name+'（招待）',price:0,qty:q,p:0,comp:c.cid})}
+      po.comps.push(e);
+    });
+    if(t.compDisc)po.compDisc=t.compDisc;
+  }
   if(!isAdmin&&CK.pay==='轉帳'&&CK.x5){if(!/^\d{5}$/.test(CK.x5)){alert('轉帳帳號後五碼請輸入 5 位數字，或留空');return}window.pendingOrder.x5=CK.x5}
   if(CK.pay==='Linepay'){
     if(!CK.lpMode){alert('請選擇 LINE Pay 付款方式：現場掃碼或線上支付');return}
@@ -1723,6 +1942,7 @@ function renderReceipt(){
     <div class="fm-line" style="border-top:1px dashed var(--ln);padding-top:10px"><span>小計金額:</span><span>$${o.subtotal}</span></div>
     ${o.extra?`<div class="fm-line"><span>口味加價 (泰式):</span><span>+$${o.extra}</span></div>`:''}
     ${(o.promos||[]).map(p=>`<div class="fm-line" style="color:var(--ok)"><span>🎉 ${esc(p.name)}</span><span>${p.amt?'-$'+p.amt:'贈送'}</span></div>`).join('')}
+    ${(o.comps||[]).map(c=>`<div class="fm-line" style="color:#ffd76a"><span>🎁 ${esc(c.label)}</span><span>${c.type==='cash'?'-$'+Math.min(c.amt,o.compDisc||0):c.type==='item'?'店家附上':'$0'}</span></div>`).join('')}
     ${o.discount&&o.discount!==(o.promoDisc||0)?`<div class="fm-line"><span>${o.promoDisc?'其他折抵':'優惠折抵'}:</span><span>-$${o.discount-(o.promoDisc||0)}</span></div>`:''}
     <div class="fm-total"><span>應付總額:</span><b>$${o.total}</b></div>
     ${row('付款方式',o.lp?LP_ONLINE:(o.pay==='Linepay'&&CK.lpMode==='scan'?'LINE Pay（現場掃碼）':o.pay))}${o.x5?row('轉帳後五碼',o.x5):''}
@@ -1792,6 +2012,7 @@ async function confirmOrder(){
   submitting=false;
 }
 function showDone(o){
+  CMP=null;
   $('mBox').innerHTML=`
    <div class="rc-done"><div class="ok">✅</div><h3>${o.late?'補單完成':'訂單已送出'}</h3>
     <div class="rc-no">#${o.no}</div>
@@ -1953,7 +2174,7 @@ function startOrders(){
   ordUnsub=FB.onValue(q,sn=>{
     const v=sn.val()||{};
     const fresh=Object.keys(v).filter(id=>!ORDERS[id]&&v[id].status==='new'&&!v[id].staff);
-    ORDERS=v;
+    ORDERS=v;compSweep();
     if(ordInit&&fresh.length){
       if(!muted)beep();const o=v[fresh[fresh.length-1]];fresh.forEach(notifyLine);
       prnAutoOrders(fresh.filter(id=>!isResv(v[id])).map(id=>({...v[id],id})));
@@ -1983,7 +2204,7 @@ function anomalies(o){
     if(o.subtotal!=null&&Math.abs(sum-(+o.subtotal))>0.5)w.push(`品項加總 $${sum} 和小計 $${o.subtotal} 不一致`);
     if(o.baseTotal==null&&o.subtotal!=null&&Math.abs((+o.subtotal+(+o.extra||0)-(+o.discount||0))-(+o.total))>0.5)w.push(`應付總額 $${o.total} 和小計不一致`);
     items.forEach(x=>{
-      if(x.gift)return;                     // 優惠贈品 $0 是正常的
+      if(x.gift||x.comp)return;             // 優惠贈品、店家招待 $0 是正常的
       const id=baseId(String(x.id||'')),it=find(id);
       if(!(+x.qty>=1)||+x.qty>50)w.push(`「${x.name}」數量 ${x.qty} 異常`);
       if(!it||!(it.price>0))return;
@@ -2020,6 +2241,7 @@ function renderOrders(){
       <div>${items}</div>
       <div class="mu">${esc(opt)}${gear?(opt?'｜':'')+'配備：'+esc(gear):''}</div>
       ${o.note?`<div class="mu">備註：${esc(o.note)}</div>`:''}
+      ${(o.comps||[]).length?`<div style="background:#5a3d00;color:#ffd76a;border:1px solid #e0b040;border-radius:8px;padding:5px 10px;font-weight:800;font-size:14px;margin:3px 0">🎁 店家招待：${esc(compOrderTxt(o))}${o.compDisc&&!(o.comps||[]).some(c=>c.type==='cash'&&+c.amt===+o.compDisc)?`（實際折抵 $${o.compDisc}）`:''}${o.compUsed?'　<span style="font-weight:400">✅ 已使用</span>':''}${compDupTxt(o)}</div>`:''}
       ${o.promos?`<div style="color:var(--ok);font-size:13px;font-weight:700">🎉 優惠：${o.promos.map(p=>esc(p.name)+(p.amt?' -$'+p.amt:'')).join('、')}</div>`:''}
       ${o.status==='cancelled'&&o.voidReason?`<div class="mu" style="color:var(--bad)">拒單原因：${esc(o.voidReason)}（${esc(o.voidBy||'')} ${o.voidAt?fmtT(o.voidAt):''}）</div>`:''}
       <div><b style="color:var(--ac)">$${o.total}</b>　<span class="mu">${(o.extraPays||o.addDue)&&o.paid?esc(o.pay)+' $'+mainPaid(o)+(o.extraPays||[]).map(x=>'＋'+esc(x.pay)+' $'+x.amt+(x.split?'':'（加點）')).join(''):esc(o.pay)}</span>${o.status!=='cancelled'&&o.paid?'　<span style="color:var(--ok);font-weight:700">已收款</span>':''}${o.lp==='paid'?'　<span class="mu">（LINE Pay 線上支付）</span>':''}</div>
@@ -2034,7 +2256,7 @@ function renderOrders(){
      </div>
      <div class="oc-a">
       ${cdOn?`<button class="oc-no" style="${cdCur?'background:var(--ac);color:#000;font-weight:800':''}" onclick="cdShowOrder('${o.id}')">${cdCur?'🖥 取消顯示':'🖥 給客人看'}</button>`:''}
-      <button class="oc-no" onclick="openEdit('${o.id}','orders')">✏️ 編輯</button>
+      <button class="oc-no" onclick="openEdit('${o.id}','orders')">✏️ 編輯</button><button class="oc-no" onclick="openCompNew({phone:ORDERS['${o.id}'].phone,name:ORDERS['${o.id}'].name,fromNo:ORDERS['${o.id}'].no})">🎁 招待／補償</button>
       ${o.lp==='paid'&&isManager()?`<button class="oc-no" style="color:var(--bad)" onclick="lpRefundUI('${o.id}')">↩️ LINE Pay 全額退款</button>`:''}
       ${o.paid&&o.status!=='cancelled'?`<button class="oc-no" onclick="openEdit('${o.id}','orders');EDADD=true;renderEdit()">➕ 加點</button><button class="oc-no" onclick="openRefund('${o.id}')">↩️ 部分退款</button>`:''}
       ${o.paid&&o.addDue>0&&o.status!=='cancelled'?`<button class="oc-pay" style="background:#d97706" onclick="openAddPay('${o.id}')">💰 收加點 $${o.addDue}</button>`:''}
@@ -2048,7 +2270,7 @@ function renderOrders(){
   const y=$('mBox').scrollTop;
   $('mBox').innerHTML=`
    <div class="oh"><h3>📦 訂單管理</h3><button onclick="closeModal()">關閉</button></div>
-   <div class="ofl">${F.map(([k,t,n])=>`<button class="chip${ordFilter===k?' on':''}" onclick="setOrdFilter('${k}')">${t} ${n}</button>`).join('')}</div>
+   <div class="ofl">${F.map(([k,t,n])=>`<button class="chip${ordFilter===k?' on':''}" onclick="setOrdFilter('${k}')">${t} ${n}</button>`).join('')}<button class="chip" style="border-color:#e0b040;color:#ffd76a" onclick="openCompList()">🎁 招待清單</button></div>
    ${cdShow&&ORDERS[cdShow.id]?`<div class="modal-tip" style="display:flex;align-items:center;gap:10px;justify-content:space-between;font-size:15px"><span>🖥 客人螢幕正在顯示 <b>#${esc(ORDERS[cdShow.id].no)}</b> 的訂單資訊</span><button class="oc-no" onclick="cdShowOrder(null)">取消顯示</button></div>`:''}
    ${sqBox('ord','搜尋訂單：單號、姓名、電話、餐點、備註（搜尋時會找全部狀態）',{item:'.oc',re:()=>renderOrders()})}
    ${cards||'<div style="text-align:center;color:var(--mu);padding:30px">目前沒有訂單</div>'}`;
@@ -2130,6 +2352,7 @@ function renderTrack(){
      ${o.notice?`<div class="modal-tip" style="border-left-color:var(--bad)">📢 店家更新（${fmtT(o.notice.at)}）：${esc(o.notice.text)}</div>`:''}
      <div class="rc-row"><span>訂購人</span><span>${esc(o.name)}</span></div>
      <div style="font-size:14px;line-height:1.7">${itemsBlock(o,true)}</div>
+     ${(o.comps||[]).length?`<div class="rc-row"><span>🎁 店家招待</span><span style="color:#ffd76a">${esc(compOrderTxt(o))}</span></div>`:''}
      <div class="rc-row"><span>應付總額</span><span style="color:var(--ac);font-weight:800">$${o.total}（${esc(o.pay)}）</span></div>${refundsOf(o).length?`<div class="rc-row"><span>↩️ 店家已退款</span><span style="font-weight:800">$${refundedOf(o)}（${[...new Set(refundsOf(o).map(x=>x.pay==='LINE Pay'?'退回 LINE Pay':x.pay))].join('、')}）</span></div>`:''}</div>`;
   }).join('');
   $('mBox').innerHTML=`<div class="oh"><h3>📋 我的訂單</h3><button onclick="closeModal()">關閉</button></div>
@@ -3028,6 +3251,7 @@ function openAdminPanel(){
     <button class="opt-btn" onclick="openDayReport()">💵 日報表</button>
     <button class="opt-btn" onclick="openMonthReport()">📅 月度損益報告</button>
     <button class="opt-btn" onclick="openPromos()">🎉 優惠活動</button>
+    <button class="opt-btn" onclick="openCompList()">🎁 客人招待清單（補給、任選招待、折抵）</button>
     <button class="opt-btn" onclick="openHoursSettings()">⏰ 營業時間與公休日</button>
     <button class="opt-btn" onclick="openNoticeSettings()">📢 公告與跑馬燈</button>
     <button class="opt-btn" onclick="openCdSettings()">🖥 客顯螢幕（第二螢幕）</button>
@@ -3694,6 +3918,7 @@ function prnKitchenRows(o){
     if(opt||g)R.push({gap:4},{t:[opt,g].filter(Boolean).join('　'),s:2,b:true});
     if(o.note)R.push({t:'備註：'+o.note,s:2,b:true});
   }
+  (o.comps||[]).filter(c=>c.type==='item').forEach(c=>R.push({gap:4},{t:'★ 補給上次：'+c.item+' ×'+c.qty+'（免費）★',s:2,b:true}));
   R.push({dash:1},{t:'★ 共 '+itemCnt(o)+' 項，裝袋請核對 ★',s:2,b:true,a:'c'},{dash:1});
   if(P){
     if((o.gear||[]).length)R.push({t:'配備：'+o.gear.join('、'),s:2,b:true});
@@ -3729,6 +3954,7 @@ function prnReceiptRows(o){
   R.push({dash:1},{l:'共 '+itemCnt(o)+' 項',r:'',s:1,b:true},{l:'小計',r:'$'+(o.subtotal!=null?o.subtotal:sub),s:1});
   const adj=(+o.extra||0)-(+o.discount||0);
   (o.promos||[]).forEach(p=>R.push({l:'優惠 '+p.name,r:p.amt?'-$'+p.amt:'贈送',s:1}));
+  (o.comps||[]).forEach(c=>R.push({l:'招待 '+c.label,r:c.type==='cash'?'-$'+Math.min(c.amt,o.compDisc||0):'贈送',s:1}));
   const adj2=adj+(+o.promoDisc||0);
   if(adj2)R.push({l:adj2>0?'加價':'折扣／折讓',r:(adj2>0?'+':'-')+'$'+Math.abs(adj2),s:1});
   R.push({l:'應付總額',r:'$'+o.total,s:2,b:true},{gap:4},{l:'付款方式',r:(o.pay||'')+(o.paid?'（已收）':'（未收）'),s:1});
@@ -4126,9 +4352,10 @@ async function fetchDayOrders(day){
 }
 function salesOf(list){
   const ok=list.filter(o=>o.status!=='cancelled');
-  const r={count:ok.length,voided:list.length-ok.length,revenue:0,cash:0,transfer:0,linepay:0,allpay:0,unpaidN:0,unpaid:0,refund:0,refundN:0};
+  const r={count:ok.length,voided:list.length-ok.length,revenue:0,cash:0,transfer:0,linepay:0,allpay:0,unpaidN:0,unpaid:0,refund:0,refundN:0,comp:0,compN:0};
   ok.forEach(o=>{
     const t=+o.total||0;r.revenue+=t;
+    if((o.comps||[]).length){r.compN++;r.comp+=+o.compDisc||0}
     const rf=refundsOf(o);
     if(rf.length){r.refundN++;rf.forEach(x=>{const v=+x.amt||0;r.refund+=v;r.revenue-=v;      // 部分退款：營收扣掉；退現金的從現金收入扣（收銀台現金對帳才會對）
       if(x.pay==='現金')r.cash-=v;else if(x.pay==='轉帳')r.transfer-=v;else if(x.pay==='LINE Pay')r.linepay-=v})}
@@ -5603,6 +5830,7 @@ async function renderDayReport(){
     <div class="fm-total" style="border:0;padding:0"><span>營收合計</span><b>${money(sales.revenue)}</b></div>
     ${L('有效訂單',sales.count+' 單')}${L('已拒單',sales.voided+' 單')}
     ${L('現金收入（已收款）',money(sales.cash))}${L('轉帳',money(sales.transfer))}${L(`Linepay　（手續費 ${rateTxt('Linepay')} ＝ ${money(F.fl)}）`,money(sales.linepay))}${L(`全支付　（手續費 ${rateTxt('全支付')} ＝ ${money(F.fa)}）`,money(sales.allpay))}
+    ${sales.compN?L(`🎁 客人招待（${sales.compN} 單；折抵已從營收扣除，招待品項以 $0 計）`,sales.comp?'－'+money(sales.comp):'—','color:#ffd76a'):''}
     ${sales.refund?L(`↩ 部分退款（${sales.refundN} 單，已從營收和各付款方式扣除）`,'－'+money(sales.refund),'color:var(--bad)'):''}
     ${L('手續費合計','－'+money(F.fee),'color:var(--bad)')}
     <div class="fm-total"><span>扣除手續費後營收</span><b>${money(F.net)}</b></div>
