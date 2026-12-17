@@ -64,12 +64,19 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .sov{position:absolute;top:5px;right:5px;width:30px;height:24px;border-radius:7px;background:rgba(0,0,0,.45);border:1px solid rgba(224,176,64,.6);color:#ffd76a;font-size:16px;line-height:20px;text-align:center;z-index:3;cursor:pointer;font-weight:900}
 .sov:hover{background:var(--ac);color:#1a1204}
 .nv .sov{top:3px;right:3px;width:24px;height:20px;font-size:13px;line-height:17px}
-.sotag{position:absolute;top:8px;left:8px;background:var(--bad);color:#fff;font-size:11px;font-weight:800;border-radius:6px;padding:1px 6px;z-index:2}
-.nv .sotag{top:3px;left:3px;font-size:10px;padding:0 4px}
+.sodot{position:absolute;top:11px;right:42px;width:13px;height:13px;border-radius:50%;z-index:3;box-shadow:0 0 0 2px rgba(0,0,0,.45)}
+.sodot.day{background:#f5b800}.sodot.forever{background:#9aa0a6}
+.nv .sodot{top:7px;right:31px;width:11px;height:11px}
+.is-admin .card.sold-out,.is-admin .nv.sold-out{filter:none;opacity:1}
+.is-admin .card.sold-out .m,.is-admin .card.sold-out .f,.is-admin .nv.sold-out i,.is-admin .nv.sold-out b,.is-admin .nv.sold-out small{opacity:.45;filter:grayscale(1)}
+.is-admin .card.so-day{border-color:#f5b800;box-shadow:0 0 0 1px #f5b800 inset}
+.is-admin .card.so-forever{border-color:#80868c}
+.is-admin .nv.so-day{border-color:#f5b800}.is-admin .nv.so-forever{border-color:#80868c}
+.sdl{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}.sdl.day{background:#f5b800}.sdl.forever{background:#9aa0a6}.sdl.ok{background:#3fb950}
 .is-admin .card .qb{right:auto;left:-8px}
 .card.sold-out .sov,.nv.sold-out .sov{filter:none;opacity:1}
 .is-admin .card.sold-out:after{display:none}
-.card .sotag{top:auto;bottom:8px;left:auto;right:48px;font-size:12px;padding:2px 8px}
+
 #soPop{position:fixed;z-index:9999;background:#2a1a0b;border:1.5px solid var(--ac);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.6);padding:6px;min-width:190px}
 #soPop .h{font-size:12.5px;color:var(--mu);padding:2px 6px 6px;border-bottom:1px solid var(--ln);margin-bottom:4px;max-width:220px}
 #soPop button{display:block;width:100%;text-align:left;padding:9px 10px;border-radius:7px;font-size:15px;font-weight:700;color:var(--tx);background:none;border:0}
@@ -843,8 +850,9 @@ function restoreItem(id){
 /* 店家：每個商品、群組右上角的「⌄」→ 恢復販售／今日售完／無期限售完 */
 function soCardBits(id,catSold){
   if(!isAdmin)return '';
-  const v=soldOutItems[id],tag=catSold?'群組售完':v===true?'無期限售完':v?'今日售完':stockLeft(id)<=0?'庫存賣完':'';
-  return `<span class="sov" onclick="event.stopPropagation();soMenu(event,'item','${id}')">⌄</span>${tag?`<span class="sotag">${tag}</span>`:''}`;
+  const v=soldOutItems[id]||catSold,k=v===true?'forever':v?'day':stockLeft(id)<=0?'forever':'';
+  const tip=catSold?'整個群組售完':v===true?'無期限售完':v?'今日售完（隔天自動恢復）':k?'今日庫存賣完':'';
+  return `<span class="sov" onclick="event.stopPropagation();soMenu(event,'item','${id}')">⌄</span>${k?`<span class="sodot ${k}" title="${tip}"></span>`:''}`;
 }
 function soMenu(e,kind,id){
   soClose();
@@ -853,7 +861,7 @@ function soMenu(e,kind,id){
   const nm=kind==='cat'?'群組：'+split(MENU[id].k)[0]:((find(id)||{}).name||id);
   const p=document.createElement('div');p.id='soPop';
   const b=(k,lab)=>`<button class="${st===k?'on':''}" onclick="soSet('${kind}','${id}','${k}')">${st===k?'✔ ':'　'}${lab}</button>`;
-  p.innerHTML=`<div class="h">${esc(nm)}</div>${b('ok','✅ 恢復販售')}${b('day','🌙 今日售完')}${b('forever','⛔ 無期限售完')}`;
+  p.innerHTML=`<div class="h">${esc(nm)}</div>${b('ok','<span class="sdl ok"></span>恢復販售')}${b('day','<span class="sdl day"></span>今日售完')}${b('forever','<span class="sdl forever"></span>無期限售完')}<div class="h" style="border:0;border-top:1px solid var(--ln);margin:4px 0 0;padding:6px 6px 2px;font-size:11.5px">🟡 黃色＝今日售完（隔天凌晨 2 點自動恢復）<br>⚪ 灰色＝無期限售完</div>`;
   document.body.appendChild(p);
   const r=e.target.getBoundingClientRect(),w=p.offsetWidth,h=p.offsetHeight;
   p.style.left=Math.max(6,Math.min(innerWidth-w-6,r.right-w))+'px';
@@ -933,8 +941,8 @@ function renderNav(){
   $('nav').innerHTML=(pzN?`<button class="nv pz${PZ?' on':''}" onclick="PZ=true;MQ='';{const _q=$('mq');if(_q)_q.value=''}renderNav();renderGrid()"><span class="pzn">${pzN}</span><i>🎉</i><b>優惠專區</b><small>限時優惠</small></button>`:'')+MENU.map((c,i)=>{
     const [t,s]=split(c.k);
     if(!catVisible(i))return '';
-    return `<button class="nv${i===cur&&!PZ?' on':''}${soldOutCats[catKey(i)]?' sold-out':''}" onclick="PZ=false;cur=${i};MQ='';{const _q=$('mq');if(_q)_q.value=''}renderNav();renderGrid()">
-      ${isAdmin?`<span class="sov" onclick="event.stopPropagation();soMenu(event,'cat',${i})">⌄</span>${soldOutCats[catKey(i)]?`<span class="sotag">${soldOutCats[catKey(i)]===true?'無期限':'今日'}</span>`:''}`:''}
+    return `<button class="nv${i===cur&&!PZ?' on':''}${soldOutCats[catKey(i)]?' sold-out so-'+(soldOutCats[catKey(i)]===true?'forever':'day'):''}" onclick="PZ=false;cur=${i};MQ='';{const _q=$('mq');if(_q)_q.value=''}renderNav();renderGrid()">
+      ${isAdmin?`<span class="sov" onclick="event.stopPropagation();soMenu(event,'cat',${i})">⌄</span>${soldOutCats[catKey(i)]?`<span class="sodot ${soldOutCats[catKey(i)]===true?'forever':'day'}" title="${soldOutCats[catKey(i)]===true?'無期限售完':'今日售完'}"></span>`:''}`:''}
       <i>${c.ic}</i><b>${esc(t)}</b><small>${esc(s)}</small></button>`;
   }).join('');
 }
@@ -992,7 +1000,8 @@ function renderGrid(){
       hh+=`<div class="sec">${esc(split(c.k)[0])}</div>`+its.map(it=>{
         const q=cart.filter(x=>x.id.split('_')[0]===it.id&&x.p===curP).reduce((a,x)=>a+x.qty,0);
         const left=stockLeft(it.id),sold=cs||soldOutItems[it.id]||left<=0;
-        return `<div class="card${sold?' sold-out':''}" onclick="handleCardClick('${it.id}')">${q?`<i class="qb">${q}</i>`:''}${soCardBits(it.id,cs)}<div class="m"><div class="n">${esc(it.name)}</div></div><div class="f"><span class="price">${it.price}</span>${left!==Infinity&&left>0?`<span class="stk${left<=3?' low':''}">剩 ${left}</span>`:''}<span class="add">+</span></div></div>`}).join('');
+        const sk=sold?((cs||soldOutItems[it.id])===true||!(cs||soldOutItems[it.id])?'forever':'day'):'';
+        return `<div class="card${sold?' sold-out so-'+sk:''}" onclick="handleCardClick('${it.id}')">${q?`<i class="qb">${q}</i>`:''}${soCardBits(it.id,cs)}<div class="m"><div class="n">${esc(it.name)}</div></div><div class="f"><span class="price">${it.price}</span>${left!==Infinity&&left>0?`<span class="stk${left<=3?' low':''}">剩 ${left}</span>`:''}<span class="add">+</span></div></div>`}).join('');
     });
     $('grid').innerHTML=hh||'<div style="grid-column:1/-1;text-align:center;color:var(--mu);padding:30px">找不到符合的餐點</div>';
     return;
@@ -1004,7 +1013,8 @@ function renderGrid(){
   const card=(it,extra)=>{
     const q=cart.filter(x=>x.id.split('_')[0]===it.id&&x.p===curP).reduce((a,x)=>a+x.qty,0);
     const left=stockLeft(it.id),sold=catSold||soldOutItems[it.id]||left<=0;
-    return `<div class="card${c.combo?' wd':''}${sold?' sold-out':''}" onclick="handleCardClick('${it.id}')"${isAdmin&&sold?' title="已售完：點一下可強制加入（補單用）"':''}>
+    const sk=sold?((catSold||soldOutItems[it.id])===true||!(catSold||soldOutItems[it.id])?'forever':'day'):'';
+    return `<div class="card${c.combo?' wd':''}${sold?' sold-out so-'+sk:''}" onclick="handleCardClick('${it.id}')"${isAdmin&&sold?' title="已售完：點一下可強制加入（補單用）"':''}>
       ${q?`<i class="qb">${q}</i>`:''}${soCardBits(it.id,catSold)}
       <div class="m"><div class="n">${esc(it.name)}</div>${extra||''}</div>
       <div class="f"><span class="price">${it.price}</span>${left!==Infinity&&left>0?`<span class="stk${left<=3?' low':''}">剩 ${left}</span>`:''}<span class="add">+</span></div></div>`;
