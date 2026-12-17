@@ -31,6 +31,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 @media(max-width:1500px){.ibtn{padding:5px 9px}.top{gap:10px;padding-left:14px;padding-right:14px}}
 .top-right{display:flex;align-items:center;gap:10px}
 .clock{color:var(--ac2);font-variant-numeric:tabular-nums;font-size:15px;font-weight:700;white-space:nowrap;text-shadow:0 1px 3px rgba(0,0,0,.8)}
+.hb .ts{display:none}.hb .hi{margin-right:4px}
 .ibtn{padding:5px 12px;border-radius:8px;background:var(--s2);border:1px solid var(--ln);font-size:13px;display:none;color:var(--ac2);transition:.15s}
 .ibtn:hover{border-color:var(--ac);background:rgba(212,175,55,.15)}
 .main{flex:1;display:grid;grid-template-columns:150px 1fr 350px;min-height:0}
@@ -352,6 +353,14 @@ input[type=time],input[type=datetime-local]{color-scheme:dark}
  .brand-center .sep,.brand-center .sub{display:none}
  .brand-actions{flex-wrap:wrap;justify-content:center;gap:5px}
  .pill{padding:4px 10px;font-size:12px}.ibtn{padding:4px 10px;font-size:12px}.clock{font-size:11px}
+ /* 店家：5 顆主按鈕排成一列（圖示＋短字），我的訂單收起來 */
+ .is-admin .brand-actions{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;width:100%}
+ .is-admin .brand-center{width:100%}
+ .is-admin .hb{display:flex !important;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:6px 2px;font-size:12px;font-weight:700;min-width:0}
+ .is-admin .hb .hi{font-size:19px;margin:0;line-height:1.1}.is-admin .hb .tl{display:none}.is-admin .hb .ts{display:block}
+ .is-admin #logoutBtn{display:none !important}
+ .is-admin #trackBtn{display:none !important}
+ .is-admin .brand-center .shop-s{display:none}
  .nav{padding:6px 8px;gap:4px}.nv{min-width:74px;padding:6px 8px;gap:1px}.nv i{font-size:20px}.nv b{font-size:12px}
  .ph{margin:8px 10px 2px;padding:8px 12px}.ph h2{font-size:19px}.ph p{font-size:12px;margin-top:2px}
  .sec{font-size:13px;padding:4px 14px;letter-spacing:3px}
@@ -393,11 +402,11 @@ input[type=time],input[type=datetime-local]{color-scheme:dark}
  <div class="brand-center">
   <div class="brand-row"><img class="logo" src="logo.png" alt="去中心鹹水雞"><b class="shop">去中心鹹水雞 X 厝邊溫食<small class="shop-s">(炒麵。燴飯專賣店)</small></b><span class="sep">｜</span><b class="sub">POS 點餐系統</b></div>
   <div class="brand-actions">
-   <button class="ibtn" id="dlvBtn" onclick="openDelivery()">🛵 外送出單</button>
-   <button class="ibtn" id="cashBtn" onclick="openCash()">💵 收銀盤點</button>
-   <button class="ibtn" id="ordersBtn" onclick="openOrders()">📦 訂單管理</button>
-   <button class="ibtn" id="itemsBtn" onclick="openSoldOutListModal()">📋 售完品項</button>
-   <button class="ibtn" id="adminBtn" onclick="openMore()">📁 更多</button>
+   <button class="ibtn hb" id="dlvBtn" onclick="openDelivery()"><span class="hi">🛵</span><span class="tl">外送出單</span><span class="ts">外送</span></button>
+   <button class="ibtn hb" id="cashBtn" onclick="openCash()"><span class="hi">💵</span><span class="tl">收銀盤點</span><span class="ts">收銀</span></button>
+   <button class="ibtn hb" id="ordersBtn" onclick="openOrders()"><span class="hi">📦</span><span class="tl">訂單管理</span><span class="ts">訂單</span></button>
+   <button class="ibtn hb" id="itemsBtn" onclick="openSoldOutListModal()"><span class="hi">📋</span><span class="tl">售完品項</span><span class="ts">售完</span></button>
+   <button class="ibtn hb" id="adminBtn" onclick="openMore()"><span class="hi">📁</span><span class="tl">更多</span><span class="ts">更多</span></button>
    <button class="ibtn" id="logoutBtn" style="display:none" onclick="doLogout()">🚪 登出</button>
   </div>
  </div>
@@ -1669,7 +1678,7 @@ async function compDel(i){
 
 /* ===== ⭐ 常客分級：訂餐次數（加密手機）、分級招待、提示文字；全部在後台「⭐ 常客分級與提示文字」修改，存在 menu/tiers ===== */
 const TIER_DEF={on:true,countMin:100,perkMin:100,
-  list:[{name:'常客',n:10,on:true,type:'pick',max:25,qty:1,amt:30},{name:'熟客',n:30,on:false,type:'pick',max:40,qty:1,amt:50},{name:'老饕',n:60,on:false,type:'pick',max:60,qty:1,amt:80}],
+  list:[{name:'熟面孔',n:2,on:true,type:'none',max:25,qty:1,amt:30},{name:'常客',n:10,on:true,type:'none',max:25,qty:1,amt:30},{name:'熟客',n:30,on:true,type:'none',max:40,qty:1,amt:50},{name:'老饕',n:60,on:true,type:'none',max:60,qty:1,amt:80}],
   phoneHint:'📱 留下手機，店家就認得您！\n・萬一餐點有少給或出錯，店家可以馬上打電話通知、補給您\n・常客不定時有專屬優惠或招待 🎁\n（號碼只用於訂單聯絡與招待，不會外流）',
   walkinHint:'📱 手機（選填）：餐點有少給或出錯時，店家可以聯絡您補給；常客還有不定時招待 🎁',
   receiptLine:'留手機點餐：有少給店家會聯絡補給，常客不定時招待 ❤️',
@@ -1706,7 +1715,9 @@ function tierBoxHtml(){
   let h='';
   if(!t){
     h=n?`⭐ 您已完成 <b>${n}</b> 次訂餐，再 <b>${first.n-n}</b> 次就成為「${esc(first.name)}」`:`🎉 歡迎第一次訂餐！累積 <b>${first.n}</b> 次就成為「${esc(first.name)}」`;
-    if(tierPerkTxt(first))h+=`，之後每次點餐滿 $${c.perkMin} 都招待 ${esc(tierPerkTxt(first))} 🎁`;
+    const fp=c.list.find(x=>x.on&&tierPerkTxt(x));
+    if(fp===first)h+=`，之後每次點餐滿 $${c.perkMin} 都招待 ${esc(tierPerkTxt(first))} 🎁`;
+    else if(fp)h+=`；累積 ${fp.n} 次成為「${esc(fp.name)}」，每次點餐滿 $${c.perkMin} 都招待 ${esc(tierPerkTxt(fp))} 🎁`;
   }else{
     h=`<div style="font-size:16px;font-weight:900;color:#ffd76a">⭐ ${esc(t.name)}（已完成 ${n} 次訂餐）</div>`;
     const pk=tierPerkTxt(t);
@@ -1720,7 +1731,7 @@ function tierBoxHtml(){
         else{const L=compPickable(t);h+=L.length?`<div class="mu" style="font-size:12.5px;margin:3px 0">請點一個想要的品項（免費）：</div><div class="chips">${L.map(i=>`<button class="chip sm" onclick="tierPick('${i.id}')">${esc(i.name)} <span class="mu">$${i.price}</span></button>`).join('')}</div>`:''}
       }
     }
-    if(nx)h+=`<div class="mu" style="font-size:12.5px;margin-top:3px">再 ${nx.n-n} 次升級「${esc(nx.name)}」${tierPerkTxt(nx)?'（'+esc(tierPerkTxt(nx))+'）':''}</div>`;
+    if(nx)h+=`<div class="mu" style="font-size:12.5px;margin-top:3px">再 ${nx.n-n} 次升級「${esc(nx.name)}」${tierPerkTxt(nx)?'（每次點餐滿 $'+c.perkMin+' 招待 '+esc(tierPerkTxt(nx))+'）':''}</div>`;
   }
   return `<div id="tierBox" style="margin:2px 0 10px;padding:10px 12px;border-radius:12px;border:1.5px solid rgba(224,176,64,.7);background:rgba(60,35,5,.6);text-align:left;font-size:14px">${h}</div>`;
 }
@@ -2315,6 +2326,7 @@ function setAdminUI(on){setTimeout(()=>{try{infoRender()}catch(e){}},0);
   ['dlvBtn','cashBtn','ordersBtn','itemsBtn','soundBtn','adminBtn'].forEach(id=>$(id).style.display=on?'block':'none');
   $('logoutBtn').style.display='none';
   $('bodyRoot').classList.toggle('is-admin',on);
+  try{renderNav();renderGrid()}catch(e){}           // 登入、登出後重畫：店家才有售完「⌄」
   $('logoutBtn').textContent='🚪 登出（'+(isManager()?'店長':'店員')+'）';
   $('statusPill').classList.toggle('admin-mode',on);
   $('statusPill').onclick=on?openStatusSelector:null;
