@@ -6,6 +6,7 @@
 <link rel="icon" type="image/png" href="logo.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="點餐">
+<script>/* 店家後台（/admin.html 或 ?mode=admin）和客人點餐頁共用這一個檔案：這裡先把網頁名稱、App 名稱換成「店家POS」，加到主畫面、安裝成 App 時才會是對的名字 */(function(){try{if(new URLSearchParams(location.search).get('mode')==='admin'||/\/admin(\.html)?\/?$/.test(location.pathname)){document.title='去中心鹹水雞 X 厝邊溫食店家POS';document.getElementById('mf').href='manifest-admin.json';document.querySelector('meta[name="apple-mobile-web-app-title"]').content='店家POS'}}catch(e){}})();</script>
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
 :root{--bg:#120a04;--s1:#2a1a0c;--s2:#3b2512;--ln:#7a5420;--tx:#fbefd0;--mu:#d3b887;--ac:#e0b040;--ac2:#ffe9a8;--ok:#4caf7d;--bad:#d9534f;--r:10px}
