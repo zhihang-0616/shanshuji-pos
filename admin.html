@@ -2785,17 +2785,42 @@ function promoCopy(r){
 function annPromoBox(){
   const L=Object.entries(PROMOS||{}).map(([id,r])=>({...r,id})).filter(r=>r.on).sort((a,b)=>(+a.o||0)-(+b.o||0));
   if(!L.length)return `<div class="fm-sec"><div class="fm-title">🎉 優惠文案</div><div class="mu" style="font-size:13px">目前沒有啟用中的優惠。到「後台管理 → 🎉 優惠活動」啟用後，這裡會自動幫你寫好文案。</div></div>`;
-  const row=(k,txt,on)=>`<div class="fm-row" style="gap:8px;align-items:center"><input type="checkbox" class="anpc" data-k="${k}" ${on?'checked':''} style="width:20px;height:20px;min-width:20px;flex:0 0 20px;margin:0"><textarea id="anpt_${k}" rows="2" style="flex:1;background:var(--s2);color:var(--tx);border:1px solid var(--ln);border-radius:8px;padding:6px 8px;font:inherit;font-size:14px;resize:vertical">${esc(txt)}</textarea></div>`;
-  return `<div class="fm-sec"><div class="fm-title">🎉 優惠文案（勾選後加入公告，文字可以先改）</div>
-   ${L.map(r=>row(r.id,promoCopy(r),true)).join('')}
-   ${row('_tail','✨ 優惠結帳時自動折抵，不用出示、不用輸入代碼',true)}
-   ${tierCfg().annLine?row('_vip',tierCfg().annLine,false):''}
+  const cur=String(((SHOP.notice||{}).pop||{}).text||''),has=t=>cur.split('\n').some(l=>l.trim()===String(t).trim());   // 公告內容裡已經有這句＝打勾
+  const row=(k,txt)=>`<div class="fm-row" style="gap:8px;align-items:center"><input type="checkbox" class="anpc" data-k="${k}" ${has(txt)?'checked':''} onchange="annTick(this)" style="width:20px;height:20px;min-width:20px;flex:0 0 20px;margin:0"><textarea id="anpt_${k}" rows="2" data-was="${esc(txt)}" oninput="annCopyEdit(this)" style="flex:1;background:var(--s2);color:var(--tx);border:1px solid var(--ln);border-radius:8px;padding:6px 8px;font:inherit;font-size:14px;resize:vertical">${esc(txt)}</textarea></div>`;
+  return `<div class="fm-sec"><div class="fm-title">🎉 優惠文案（打勾＝放進公告，取消勾＝從公告拿掉）</div>
+   ${L.map(r=>row(r.id,promoCopy(r))).join('')}
+   ${row('_tail','✨ 優惠結帳時自動折抵，不用出示、不用輸入代碼')}
+   ${tierCfg().annLine?row('_vip',tierCfg().annLine):''}
    <div class="fm-row" style="gap:6px;flex-wrap:wrap;margin-top:6px">
-    <button class="chip" style="background:var(--ac);color:#1a1204;font-weight:800" onclick="annAddPromo('pop')">⬆ 加到公告內容</button>
-    <button class="chip" onclick="annAddPromo('bar')">⬆ 加到跑馬燈</button>
-    <button class="chip" onclick="annAddPromo('new')">📝 公告改成只放優惠</button>
+    <button class="chip" onclick="annAddPromo('bar')">⬆ 打勾的也加到跑馬燈</button>
+    <button class="chip" onclick="annAddPromo('new')">📝 公告改成只放打勾的優惠</button>
    </div>
-   <div class="mu" style="font-size:12.5px">加進去之後，上面的公告內容、跑馬燈都還可以自己修改；確認好再按「儲存」。</div></div>`;
+   <div class="mu" style="font-size:12.5px">打勾會馬上放進上面的「公告內容」，取消勾會馬上拿掉；旁邊的文字改了，公告裡的那句也會跟著改。全部弄好記得按最下面的「儲存」。</div></div>`;
+}
+/* 優惠文案打勾／取消：直接把那一句放進或拿出「公告內容」 */
+function annTick(cb){
+  const el=$('anPopTx'),t=(($('anpt_'+cb.dataset.k)||{}).value||'').trim();if(!el||!t)return;
+  let ls=el.value.split('\n');
+  if(cb.checked){
+    if(!ls.some(l=>l.trim()===t)){
+      let at=-1;ls.forEach((l,i)=>{if(l.trim()==='🎉 本店優惠'||[...document.querySelectorAll('.anpc')].some(x=>x!==cb&&(($('anpt_'+x.dataset.k)||{}).value||'').trim()===l.trim()))at=i});
+      if(at>=0)ls.splice(at+1,0,t);
+      else{while(ls.length&&!ls[ls.length-1].trim())ls.pop();if(ls.length)ls.push('');ls.push('🎉 本店優惠',t)}
+    }
+    $('anPopOn').checked=true;
+  }else{
+    ls=ls.filter(l=>l.trim()!==t);
+    const hi=ls.findIndex(l=>l.trim()==='🎉 本店優惠');           // 優惠都拿掉了，標頭也一起拿掉
+    if(hi>=0&&!(ls[hi+1]||'').trim()){ls.splice(hi,1);if(hi>0&&!(ls[hi-1]||'').trim()&&!(ls[hi]||'').trim())ls.splice(hi-1,1)}
+    while(ls.length&&!ls[ls.length-1].trim())ls.pop();
+  }
+  el.value=ls.join('\n');
+  toast(cb.checked?'已放進公告內容，記得按「儲存」':'已從公告內容拿掉，記得按「儲存」');
+}
+function annCopyEdit(ta){                                    // 改了優惠文案的字：公告裡那句一起改
+  const was=(ta.dataset.was||'').trim(),now=ta.value.trim(),el=$('anPopTx');ta.dataset.was=ta.value;
+  if(!el||!was||was===now)return;
+  el.value=el.value.split('\n').map(l=>l.trim()===was?now:l).join('\n');
 }
 function annAddPromo(where){
   const lines=[...document.querySelectorAll('.anpc:checked')].map(x=>($('anpt_'+x.dataset.k)||{}).value||'').map(v=>v.trim()).filter(Boolean);
