@@ -361,6 +361,14 @@ input[type=time],input[type=datetime-local]{color-scheme:dark}
  .is-admin #logoutBtn{display:none !important}
  .is-admin #trackBtn{display:none !important}
  .is-admin .brand-center .shop-s{display:none}
+ .hbn{background:var(--bad);color:#fff;border-radius:99px;padding:0 5px;font-size:11px}
+ /* 手機：營業狀態燈放在 Logo 左邊、鈴鐺放在店名右邊；第二排拿掉 */
+ .brand-row .pill{margin-right:8px;padding:3px 9px;font-size:12px;flex:0 0 auto}
+ .brand-row #soundBtn{margin-left:8px;padding:3px 8px;flex:0 0 auto}
+ .brand-center .brand-row{flex-wrap:nowrap}
+ .brand-center .shop-s{display:none}
+ .is-admin .top{grid-template-areas:"brand brand"}.is-admin .top-left,.is-admin .top-right{display:none}
+ .cart{z-index:20}
  .nav{padding:6px 8px;gap:4px}.nv{min-width:74px;padding:6px 8px;gap:1px}.nv i{font-size:20px}.nv b{font-size:12px}
  .ph{margin:8px 10px 2px;padding:8px 12px}.ph h2{font-size:19px}.ph p{font-size:12px;margin-top:2px}
  .sec{font-size:13px;padding:4px 14px;letter-spacing:3px}
@@ -2322,6 +2330,14 @@ function finishOrder(){
 }
 
 /* ===== 店家登入（Firebase Auth）===== */
+/* 手機版標題列：把營業狀態燈搬到 Logo 左邊、鈴鐺搬到店名右邊；電腦版放回原位 */
+function hdrLayout(){
+  const m=matchMedia('(max-width:600px)').matches,row=document.querySelector('.brand-row'),pill=$('statusPill'),snd=$('soundBtn');
+  if(!row||!pill||!snd)return;
+  if(m){if(pill.parentNode!==row)row.prepend(pill);if(snd.parentNode!==row)row.appendChild(snd)}
+  else{const L=document.querySelector('.top-left'),R=document.querySelector('.top-right');if(pill.parentNode!==L)L.appendChild(pill);if(snd.parentNode!==R)R.insertBefore(snd,$('clock'))}
+}
+addEventListener('resize',hdrLayout);setTimeout(hdrLayout,0);
 function setAdminUI(on){setTimeout(()=>{try{infoRender()}catch(e){}},0);
   ['dlvBtn','cashBtn','ordersBtn','itemsBtn','soundBtn','adminBtn'].forEach(id=>$(id).style.display=on?'block':'none');
   $('logoutBtn').style.display='none';
@@ -2482,7 +2498,7 @@ function startOrders(){
 function stopOrders(){if(ordUnsub){ordUnsub();ordUnsub=null}ORDERS={};ordInit=false;updateOrderBadge()}
 function updateOrderBadge(){
   const n=Object.values(ORDERS).filter(o=>o.status==='new'||rsvDue(o)).length;
-  const b=$('ordersBtn');b.textContent='📦 訂單管理'+(n?` (${n})`:'');b.classList.toggle('pulse',n>0);
+  const b=$('ordersBtn');b.innerHTML=`<span class="hi">📦</span><span class="tl">訂單管理${n?` (${n})`:''}</span><span class="ts">訂單${n?` <b class="hbn">${n}</b>`:''}</span>`;b.classList.toggle('pulse',n>0);
   document.title=(n?`(${n}) 新訂單｜`:'')+BASE_TITLE;
 }
 function openOrders(){
