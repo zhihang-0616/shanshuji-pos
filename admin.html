@@ -1909,7 +1909,7 @@ const acctEmail=s=>{s=String(s||'').trim();return s.includes('@')?s:s.toLowerCas
 const acctName=e=>{e=String(e||'');return e.toLowerCase().endsWith(ACCT_DOM)?e.slice(0,-ACCT_DOM.length):e};
 const ACCT_RE=/^[a-z0-9][a-z0-9._-]{1,29}$/;      // 帳號：英文小寫、數字、. _ -，2～30 個字
 
-/* ===== 👤 員工帳號管理（只有店長）：新增、重設密碼、改角色、改帳號名稱、停用、刪除 =====
+/* ===== 👤 帳號管理（只有店長）：新增、重設密碼、改角色、改帳號名稱、停用、刪除 =====
    建帳號、改密碼要用到 Firebase 管理權限，所以透過 Apps Script（GAS）去做；GAS 會先確認你是店長。 */
 let STAFF=null,staffBusy=false;
 async function staffCall(op,data){
@@ -1920,13 +1920,23 @@ async function staffCall(op,data){
   }catch(e){return{ok:false,err:'連線失敗，請稍後再試（如果一直失敗，可能是 Apps Script 還沒更新到最新版）'}}
 }
 async function openStaffAdmin(){
-  if(!isAdmin||!isManager())return;
+  if(!isAdmin)return;
   viewingOrders=viewingStats=viewingTrack=false;
+  if(!isManager()){                                  // 店員：只能看自己的帳號、改自己的密碼
+    let u={};try{u=FB.auth.currentUser||{}}catch(e){}
+    $('mBox').className='m-box';
+    $('mBox').innerHTML=meHead('👤 帳號管理','openMore()')+`<div class="fm-sec" style="padding:14px">
+     <div style="display:flex;align-items:center;gap:8px"><b style="font-size:17px">${esc(u.displayName||acctName(u.email)||'我')}</b><span style="background:#4caf7d;color:#fff;border-radius:999px;padding:1px 10px;font-size:12.5px;font-weight:800">店員</span></div>
+     <div class="mu" style="font-size:13px;margin:4px 0 10px">帳號：<b style="color:var(--tx)">${esc(acctName(u.email)||'')}</b></div>
+     <button class="chip" onclick="myPwd()">🔑 修改我的密碼</button>
+     <div class="mu" style="font-size:12.5px;margin-top:8px">要改名稱、帳號，或忘記密碼，請找店長幫你改。</div></div>`;
+    $('modal').classList.add('open');return;
+  }
   $('mBox').className='m-box';
-  $('mBox').innerHTML=meHead('👤 員工帳號管理','openMore()')+'<div class="mu" style="padding:14px 4px">讀取中…</div>';
+  $('mBox').innerHTML=meHead('👤 帳號管理','openMore()')+'<div class="mu" style="padding:14px 4px">讀取中…</div>';
   $('modal').classList.add('open');
   const r=await staffCall('list');
-  if(!r||!r.ok){$('mBox').innerHTML=meHead('👤 員工帳號管理','openMore()')+`<div class="fm-sec"><div style="color:var(--bad)">讀取失敗：${esc((r&&r.err)||'未知錯誤')}</div></div>`;return}
+  if(!r||!r.ok){$('mBox').innerHTML=meHead('👤 帳號管理','openMore()')+`<div class="fm-sec"><div style="color:var(--bad)">讀取失敗：${esc((r&&r.err)||'未知錯誤')}</div></div>`;return}
   STAFF=r.users||[];renderStaffAdmin();
 }
 function staffRow(u){
@@ -1952,7 +1962,7 @@ function staffRow(u){
 function renderStaffAdmin(){
   const L=(STAFF||[]).slice().sort((a,b)=>(a.uid===UID?-1:b.uid===UID?1:0)||((a.disabled?2:a.role==='manager'?0:1)-(b.disabled?2:b.role==='manager'?0:1))||String(a.name||a.email).localeCompare(String(b.name||b.email)));
   const ip='width:100%;background:var(--s2);color:var(--tx);border:1px solid var(--ln);border-radius:8px;padding:9px 10px;font:inherit;font-size:15px';
-  $('mBox').innerHTML=meHead('👤 員工帳號管理','openMore()')+`
+  $('mBox').innerHTML=meHead('👤 帳號管理','openMore()')+`
    <div class="fm-sec">
     <div class="fm-title">➕ 新增員工</div>
     <div class="fm-row" style="flex-direction:column;align-items:stretch;gap:8px">
@@ -2504,7 +2514,7 @@ async function onAuth(user){
     try{r=(await FB.get(FB.ref(FB.db,'roles/'+user.uid))).val();localStorage.setItem('role_'+user.uid,r||'')}
     catch(e){r=localStorage.getItem('role_'+user.uid)||null}
     if(r!=='manager'&&r!=='staff'){
-      authMsg='這個帳號還沒有權限（可能已被停用）。請店長到「📁 更多 → 👤 員工帳號管理」確認。';
+      authMsg='這個帳號還沒有權限（可能已被停用）。請店長到「📁 更多 → 👤 帳號管理」確認。';
       FB.signOut(FB.auth);return;
     }
     ROLE=r;
@@ -3731,7 +3741,7 @@ const MORE_GROUPS=[
   ['🍱 菜單與成本',[['✏️ 菜單編輯','openMenuEditor()',1],['🧮 成本計算表','ctOpen()',1],['🖨️ 菜單看板','mbOpen()',1]]],
   ['🎉 行銷與客人',[['🎉 優惠活動','openPromos()',1],['📢 公告與跑馬燈','openNoticeSettings()',1],['🎁 客人招待清單','openCompList()',0],['⭐ 常客名單','openCustList()',0],['⭐ 常客分級與提示文字','openTierSettings()',1]]],
   ['🏪 店務設定',[['⏰ 營業時間與公休日','openHoursSettings()',1],['🖨 出單設定（出單機、錢櫃）','openPrnSettings()',1],['🖥 客顯螢幕','openCdSettings()',1],['💾 資料備份','openBackup()',1]]],
-  ['👤 帳號',[['👤 員工帳號管理','openStaffAdmin()',1],['🔑 修改我的密碼','myPwd()',0],['🚪 登出（'+'ROLE'+'）','doLogout()',0]]]
+  ['👤 帳號',[['👤 帳號管理','openStaffAdmin()',0],['🚪 登出（'+'ROLE'+'）','doLogout()',0]]]
 ];
 function openMore(){
   if(!isAdmin)return;
