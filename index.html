@@ -1384,8 +1384,11 @@ function removeItem(j){cart.splice(j,1);renderCart();renderGrid()}
 function clearCart(){OVR={};cart=[];CK.people=[newP()];curP=0;renderCart();renderGrid()}
 function selPerson(i){curP=i;renderCart();renderGrid()}
 function multiQuick(){            // 手機：不用展開明細，直接開始多人分開點
-  const c=document.querySelector('.cart');if(!c.classList.contains('cart-open'))toggleCart();
-  addPerson();toast('已新增第 2 位：接下來點的餐會算在這一位，可以輸入姓名');
+  const c=document.querySelector('.cart'),empty=!cart.length;
+  if(empty){CK.people.push(newP());curP=0;renderCart();renderGrid()}   // 還沒點餐：直接分成 2 位，從第 1 位開始點
+  else addPerson();
+  if(!c.classList.contains('cart-open'))toggleCart();
+  toast(empty?'已分成 2 位：先點「第1位」的餐，點完按「第2位」再點':'已新增第 2 位：接下來點的餐會算在這一位，可以輸入姓名');
   setTimeout(()=>{const p=$('pbar');if(p)p.scrollIntoView({block:'nearest',behavior:'smooth'})},50);
 }
 function addPerson(){CK.people.push(newP());curP=CK.people.length-1;renderCart();renderGrid()}
@@ -1427,8 +1430,8 @@ function renderCart(){
   $('cnt').textContent=`共 ${n} 項`+(PR&&PR.disc?`・🎉 已省 $${PR.disc}`:'')+(PR&&PR.gifts.length?'・🎁 有贈品':'')+(multi?`・正在幫「${plabel(curP)}」點餐`:'');$('tot').textContent=DLV?'🛵 外送':'$'+t;$('go').disabled=!n||(isClosed()&&!DLV);
   dlvBarRender();
   // 手機：明顯的「查看已點餐點」按鈕（有點餐才出現；數量增加時閃一下提醒客人可以點開）
-  const mp=$('mpBtn');if(mp)mp.hidden=!n||CK.people.length>1;   // 手機：共 X 項旁邊的「多人分開點」
-  const cb=$('cbtn');if(cb){cb.hidden=!n;if(n>(window._lastN||0)&&!document.querySelector('.cart').classList.contains('cart-open')){cb.classList.remove('pulse');void cb.offsetWidth;cb.classList.add('pulse')}if(!n){document.querySelector('.cart').classList.remove('cart-open');window._nudgeDone=false}window._lastN=n}
+  const mp=$('mpBtn');if(mp)mp.hidden=multi;   /* 還沒點餐也顯示 */   // 手機：共 X 項旁邊的「多人分開點」
+  const cb=$('cbtn');if(cb){cb.hidden=!n&&!multi;if(n>(window._lastN||0)&&!document.querySelector('.cart').classList.contains('cart-open')){cb.classList.remove('pulse');void cb.offsetWidth;cb.classList.add('pulse')}if(!n){if(!multi)document.querySelector('.cart').classList.remove('cart-open');window._nudgeDone=false}window._lastN=n}
   // 底部優惠提醒：最接近門檻的一則；剛達成的優惠跳通知
   const ph=$('phint');
   if(ph){
@@ -1899,6 +1902,141 @@ function renderCustList(){
    ${rows||(CUL.length?'<div style="text-align:center;color:var(--mu);padding:24px">這個分類目前沒有客人</div>':`<div style="text-align:center;padding:24px"><div class="mu" style="margin-bottom:10px">還沒有客人資料：第一次使用要從過去的訂單抓取一次</div>${isManager()?'<button class="btn-confirm" style="max-width:320px" onclick="tierRecount(true)">🔄 從過去訂單抓出常客</button>':'<div class="mu">請用店長帳號按「從過去訂單重新抓取」</div>'}</div>`)}`;
 }
 
+/* ===== 帳號：不用 Email，打帳號名稱就能登入（系統在背後補成 帳號@chuobian-pos.web.app）=====
+   以前用 Email 建的帳號照樣可以用：有打 @ 就照原本的 Email 登入。 */
+const ACCT_DOM='@chuobian-pos.web.app';
+const acctEmail=s=>{s=String(s||'').trim();return s.includes('@')?s:s.toLowerCase()+ACCT_DOM};
+const acctName=e=>{e=String(e||'');return e.toLowerCase().endsWith(ACCT_DOM)?e.slice(0,-ACCT_DOM.length):e};
+const ACCT_RE=/^[a-z0-9][a-z0-9._-]{1,29}$/;      // 帳號：英文小寫、數字、. _ -，2～30 個字
+
+/* ===== 👤 員工帳號管理（只有店長）：新增、重設密碼、改角色、改帳號名稱、停用、刪除 =====
+   建帳號、改密碼要用到 Firebase 管理權限，所以透過 Apps Script（GAS）去做；GAS 會先確認你是店長。 */
+let STAFF=null,staffBusy=false;
+async function staffCall(op,data){
+  let token='';try{token=await FB.auth.currentUser.getIdToken()}catch(e){}
+  try{
+    const res=await fetch(LINE_HOOK,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({type:'staff',op,token},data||{}))});
+    return await res.json();
+  }catch(e){return{ok:false,err:'連線失敗，請稍後再試（如果一直失敗，可能是 Apps Script 還沒更新到最新版）'}}
+}
+async function openStaffAdmin(){
+  if(!isAdmin||!isManager())return;
+  viewingOrders=viewingStats=viewingTrack=false;
+  $('mBox').className='m-box';
+  $('mBox').innerHTML=meHead('👤 員工帳號管理','openMore()')+'<div class="mu" style="padding:14px 4px">讀取中…</div>';
+  $('modal').classList.add('open');
+  const r=await staffCall('list');
+  if(!r||!r.ok){$('mBox').innerHTML=meHead('👤 員工帳號管理','openMore()')+`<div class="fm-sec"><div style="color:var(--bad)">讀取失敗：${esc((r&&r.err)||'未知錯誤')}</div></div>`;return}
+  STAFF=r.users||[];renderStaffAdmin();
+}
+function staffRow(u){
+  const me=u.uid===UID,acct=acctName(u.email),rl=u.disabled?'off':u.role;
+  const badge={manager:['店長','#e0b040','#1a1204'],staff:['店員','#4caf7d','#fff'],off:['已停用','#777','#fff'],none:['未授權','#d9534f','#fff']}[rl||'none'];
+  const last=u.lastLogin?new Date(u.lastLogin).toLocaleDateString('zh-TW',{year:'numeric',month:'numeric',day:'numeric'}):'從未登入';
+  const b=(t,f,st)=>`<button class="chip" style="${st||''}" onclick="${f}">${t}</button>`;
+  return `<div class="fm-sec" style="padding:12px 14px;margin-bottom:10px">
+   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+    <b style="font-size:17px">${esc(u.name||acct)}</b>
+    <span style="background:${badge[1]};color:${badge[2]};border-radius:999px;padding:1px 10px;font-size:12.5px;font-weight:800">${badge[0]}</span>
+    ${me?'<span class="mu" style="font-size:12.5px">（我）</span>':''}
+   </div>
+   <div class="mu" style="font-size:13px;margin:4px 0 8px">帳號：<b style="color:var(--tx)">${esc(acct)}</b>　｜　最後登入：${esc(last)}</div>
+   <div style="display:flex;gap:6px;flex-wrap:wrap">
+    ${b('🔑 重設密碼',`staffPwd('${u.uid}')`)}
+    ${b('✏️ 改名稱／帳號',`staffRename('${u.uid}')`)}
+    ${me?'':(u.disabled?b('✅ 啟用',`staffOn('${u.uid}',true)`):b(u.role==='manager'?'⬇ 改成店員':'⬆ 改成店長',`staffRole('${u.uid}','${u.role==='manager'?'staff':'manager'}')`))}
+    ${me||u.disabled?'':b('⏸ 停用',`staffOn('${u.uid}',false)`)}
+    ${me?'':b('🗑 刪除',`staffDel('${u.uid}')`,'color:var(--bad);border-color:var(--bad)')}
+   </div></div>`;
+}
+function renderStaffAdmin(){
+  const L=(STAFF||[]).slice().sort((a,b)=>(a.uid===UID?-1:b.uid===UID?1:0)||((a.disabled?2:a.role==='manager'?0:1)-(b.disabled?2:b.role==='manager'?0:1))||String(a.name||a.email).localeCompare(String(b.name||b.email)));
+  const ip='width:100%;background:var(--s2);color:var(--tx);border:1px solid var(--ln);border-radius:8px;padding:9px 10px;font:inherit;font-size:15px';
+  $('mBox').innerHTML=meHead('👤 員工帳號管理','openMore()')+`
+   <div class="fm-sec">
+    <div class="fm-title">➕ 新增員工</div>
+    <div class="fm-row" style="flex-direction:column;align-items:stretch;gap:8px">
+     <input id="stNm" style="${ip}" maxlength="20" placeholder="名稱（中文可以，例如：小明）">
+     <input id="stAc" style="${ip}" maxlength="30" autocapitalize="off" spellcheck="false" placeholder="帳號（英文或數字，例如：ming 或 a01）" oninput="this.value=this.value.toLowerCase().replace(/\\s/g,'')">
+     <input id="stPw" style="${ip}" maxlength="40" autocomplete="new-password" placeholder="密碼（至少 6 碼，可以全部數字，例如：135790）">
+     <div style="display:flex;flex-direction:row;gap:22px;align-items:center;font-size:15px;padding:2px 4px">
+      <label style="display:inline-flex;flex-direction:row;gap:6px;align-items:center;margin:0;width:auto"><input type="radio" name="stRl" value="staff" checked style="width:18px;height:18px;margin:0">店員</label>
+      <label style="display:inline-flex;flex-direction:row;gap:6px;align-items:center;margin:0;width:auto"><input type="radio" name="stRl" value="manager" style="width:18px;height:18px;margin:0">店長</label>
+     </div>
+     <button id="stAddBtn" onclick="staffAdd()" style="padding:11px;border:none;border-radius:10px;background:var(--ac);color:#1a1204;font:inherit;font-size:16px;font-weight:800;cursor:pointer">➕ 新增帳號</button>
+    </div>
+    <div class="mu" style="font-size:12.5px;margin-top:6px">店員：可以接單、結帳、出單；不能看報表、改菜單、退款、刪單。店長：全部都可以。<br>員工登入時，帳號欄打上面設定的「帳號」就好，不用 Email。</div>
+   </div>
+   <div class="fm-title" style="margin:6px 2px 8px">目前的帳號（${L.length}）</div>
+   ${L.map(staffRow).join('')||'<div class="mu">還沒有任何帳號</div>'}`;
+}
+function staffFind(uid){return(STAFF||[]).find(u=>u.uid===uid)||{}}
+async function staffDo(op,data,okMsg){
+  if(staffBusy)return false;staffBusy=true;
+  try{
+    const r=await staffCall(op,data);
+    if(!r||!r.ok){alert('沒有成功：'+((r&&r.err)||'未知錯誤'));return false}
+    if(r.users)STAFF=r.users;
+    toast(okMsg);try{logAct('員工帳號',null,'',okMsg)}catch(e){}renderStaffAdmin();return true;
+  }finally{staffBusy=false}
+}
+async function myPwd(){                         // 店員、店長都可以改自己的密碼
+  const pw=prompt('請輸入新密碼（至少 6 碼，可以全部數字）');if(pw==null)return;
+  if(pw.length<6){alert('密碼至少要 6 碼');return}
+  const pw2=prompt('再輸入一次新密碼確認');if(pw2==null)return;
+  if(pw!==pw2){alert('兩次輸入的密碼不一樣，請再試一次');return}
+  const r=await staffCall('myPwd',{password:pw});
+  if(!r||!r.ok){alert('沒有成功：'+((r&&r.err)||'未知錯誤'));return}
+  try{logAct('員工帳號',null,'','修改自己的密碼')}catch(e){}
+  alert('✅ 密碼已改好。\n之後系統可能會請你用新密碼重新登入一次。');
+}
+async function staffAdd(){
+  const name=$('stNm').value.trim(),acct=$('stAc').value.trim().toLowerCase(),pw=$('stPw').value,role=(document.querySelector('input[name=stRl]:checked')||{}).value||'staff';
+  if(!name){alert('請輸入名稱');return}
+  if(!ACCT_RE.test(acct)){alert('帳號只能用英文小寫、數字（也可以用 . _ -），2～30 個字，第一個字要是英文或數字');return}
+  if(pw.length<6){alert('密碼至少要 6 碼');return}
+  if(role==='manager'&&!confirm(`確定讓「${name}」當「店長」嗎？\n店長可以看報表、改菜單、退款、刪單，也能管理員工帳號。`))return;
+  const btn=$('stAddBtn');btn.disabled=true;btn.textContent='建立中…';
+  const ok=await staffDo('add',{name,email:acctEmail(acct),password:pw,role},`已新增「${name}」（帳號 ${acct}）`);
+  if(!ok){btn.disabled=false;btn.textContent='➕ 新增帳號'}
+  else alert(`✅ 已建立\n\n名稱：${name}\n帳號：${acct}\n密碼：${pw}\n角色：${role==='manager'?'店長':'店員'}\n\n請把帳號、密碼告訴對方；登入時帳號欄打「${acct}」就好。`);
+}
+async function staffPwd(uid){
+  const u=staffFind(uid),me=uid===UID;
+  const pw=prompt(`幫「${u.name||acctName(u.email)}」設定新密碼（至少 6 碼，可以全部數字）`);
+  if(pw==null)return;
+  if(pw.length<6){alert('密碼至少要 6 碼');return}
+  if(await staffDo('pwd',{uid,password:pw},`已重設「${u.name||acctName(u.email)}」的密碼`))
+    alert(me?'✅ 你的密碼已改好。\n之後系統可能會請你用新密碼重新登入一次。':`✅ 已改好\n\n帳號：${acctName(u.email)}\n新密碼：${pw}\n\n請告訴對方。對方已經登入的裝置，之後會被要求用新密碼重新登入。`);
+}
+async function staffRename(uid){
+  const u=staffFind(uid),cur=acctName(u.email);
+  const name=prompt('名稱（顯示在訂單、操作紀錄上，中文可以）',u.name||cur);if(name==null)return;
+  const acct=prompt('帳號（登入時打的，英文小寫或數字）\n不改就直接按「確定」',cur.includes('@')?'':cur);if(acct==null)return;
+  const a=acct.trim().toLowerCase(),data={uid,name:name.trim()};
+  if(a&&a!==cur){
+    if(!ACCT_RE.test(a)){alert('帳號只能用英文小寫、數字（也可以用 . _ -），2～30 個字，第一個字要是英文或數字');return}
+    data.email=acctEmail(a);
+  }else if(!a&&!cur.includes('@')){alert('帳號不能空白');return}
+  const ok=await staffDo('rename',data,`已更新「${data.name||cur}」的名稱／帳號`);
+  if(ok&&data.email)alert(`✅ 帳號已改成「${a}」\n\n${uid===UID?'下次登入':'對方下次登入'}時，帳號欄請打「${a}」。`);
+}
+async function staffRole(uid,role){
+  const u=staffFind(uid),nm=u.name||acctName(u.email);
+  if(!confirm(role==='manager'?`確定把「${nm}」改成「店長」嗎？\n店長可以看報表、改菜單、退款、刪單，也能管理員工帳號。`:`確定把「${nm}」改成「店員」嗎？`))return;
+  await staffDo('role',{uid,role},`「${nm}」已改成${role==='manager'?'店長':'店員'}`);
+}
+async function staffOn(uid,on){
+  const u=staffFind(uid),nm=u.name||acctName(u.email);
+  if(!on&&!confirm(`確定停用「${nm}」嗎？\n停用後他馬上不能再看訂單、不能登入；之後可以再按「啟用」恢復。`))return;
+  await staffDo('enable',{uid,on},on?`已啟用「${nm}」`:`已停用「${nm}」`);
+}
+async function staffDel(uid){
+  const u=staffFind(uid),nm=u.name||acctName(u.email);
+  if(!confirm(`確定刪除「${nm}」的帳號嗎？\n刪除後不能復原（以前的訂單、操作紀錄不會不見）。\n\n如果只是暫時不用，建議按「停用」就好。`))return;
+  await staffDo('delete',{uid},`已刪除「${nm}」的帳號`);
+}
+
 /* ===== 常客辨識：用電話辨識（只有店家端查得到，不會把客人資料給別人看） ===== */
 const CUST={};
 const phoneKey=p=>String(p||'').replace(/\D/g,'');
@@ -2366,7 +2504,7 @@ async function onAuth(user){
     try{r=(await FB.get(FB.ref(FB.db,'roles/'+user.uid))).val();localStorage.setItem('role_'+user.uid,r||'')}
     catch(e){r=localStorage.getItem('role_'+user.uid)||null}
     if(r!=='manager'&&r!=='staff'){
-      authMsg='此帳號尚未被授權。請店長到 Firebase 資料庫 roles 新增這個帳號：名稱貼 '+user.uid+'，值填 staff（或 manager）。';
+      authMsg='這個帳號還沒有權限（可能已被停用）。請店長到「📁 更多 → 👤 員工帳號管理」確認。';
       FB.signOut(FB.auth);return;
     }
     ROLE=r;
@@ -2384,7 +2522,7 @@ async function onAuth(user){
 function openAdminLogin(msg){
   $('mBox').className='m-box';
   $('mBox').innerHTML=`<h3>店家登入</h3>
-   <label>Email<input type="email" id="loginEmail" autocomplete="username" placeholder="請輸入店家 Email"></label>
+   <label>帳號<input type="text" id="loginEmail" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="請輸入帳號（以前用 Email 的也可以）"></label>
    <label>密碼<input type="password" id="loginPwd" autocomplete="current-password" placeholder="請輸入密碼" onkeydown="if(event.key==='Enter')doLogin()"></label>
    <div id="loginErr" style="color:var(--bad);font-size:13px;min-height:16px">${msg?esc(msg):''}</div>
    <div class="m-btns"><button class="btn-cancel" onclick="closeModal()">取消</button><button class="btn-confirm" id="loginBtn" onclick="doLogin()">登入</button></div>`;
@@ -2394,13 +2532,14 @@ async function doLogin(){
   unlockAudio();
   const err=$('loginErr');
   if(!window.FB){err.textContent='雲端連線失敗，請重新整理頁面';return}
-  const em=$('loginEmail').value.trim(),pw=$('loginPwd').value;
-  if(!em||!pw){err.textContent='請輸入 Email 與密碼';return}
+  const em=acctEmail($('loginEmail').value),pw=$('loginPwd').value;
+  if(!$('loginEmail').value.trim()||!pw){err.textContent='請輸入帳號與密碼';return}
   const btn=$('loginBtn');btn.disabled=true;btn.textContent='登入中…';
   try{await FB.signIn(FB.auth,em,pw);closeModal()}
   catch(e){
     const c=e.code||'';
-    err.textContent=['auth/invalid-credential','auth/wrong-password','auth/user-not-found','auth/invalid-email'].includes(c)?'帳號或密碼錯誤'
+    err.textContent=['auth/invalid-credential','auth/wrong-password','auth/user-not-found','auth/invalid-email','auth/invalid-login-credentials'].includes(c)?'帳號或密碼錯誤'
+      :c==='auth/user-disabled'?'這個帳號已被停用，請找店長'
       :c==='auth/too-many-requests'?'嘗試次數過多，請稍後再試'
       :c==='auth/network-request-failed'?'網路連線失敗':'登入失敗（'+c+'）';
     btn.disabled=false;btn.textContent='登入';
@@ -3592,7 +3731,7 @@ const MORE_GROUPS=[
   ['🍱 菜單與成本',[['✏️ 菜單編輯','openMenuEditor()',1],['🧮 成本計算表','ctOpen()',1],['🖨️ 菜單看板','mbOpen()',1]]],
   ['🎉 行銷與客人',[['🎉 優惠活動','openPromos()',1],['📢 公告與跑馬燈','openNoticeSettings()',1],['🎁 客人招待清單','openCompList()',0],['⭐ 常客名單','openCustList()',0],['⭐ 常客分級與提示文字','openTierSettings()',1]]],
   ['🏪 店務設定',[['⏰ 營業時間與公休日','openHoursSettings()',1],['🖨 出單設定（出單機、錢櫃）','openPrnSettings()',1],['🖥 客顯螢幕','openCdSettings()',1],['💾 資料備份','openBackup()',1]]],
-  ['👤 帳號',[['🚪 登出（'+'ROLE'+'）','doLogout()',0]]]
+  ['👤 帳號',[['👤 員工帳號管理','openStaffAdmin()',1],['🔑 修改我的密碼','myPwd()',0],['🚪 登出（'+'ROLE'+'）','doLogout()',0]]]
 ];
 function openMore(){
   if(!isAdmin)return;
@@ -4424,7 +4563,7 @@ async function prnTest(){
 /* ===== 店長 / 店員 ===== */
 let ROLE='staff',UID='';
 const isManager=()=>ROLE==='manager';
-const whoAmI=()=>{try{return FB.auth.currentUser.email||UID}catch(e){return UID}};
+const whoAmI=()=>{try{const u=FB.auth.currentUser;return u.displayName||acctName(u.email)||UID}catch(e){return UID}};
 
 /* ===== 操作紀錄 ===== */
 function logAct(action,id,no,detail,snap){
