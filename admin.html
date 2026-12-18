@@ -94,7 +94,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 #phint{display:none;font-size:13px;font-weight:700;color:#1a1204;background:linear-gradient(90deg,#ffd76a,#e0b040);border-radius:8px;padding:6px 10px;line-height:1.35}
 #phint .phb{margin-left:6px;padding:3px 10px;border-radius:99px;background:#1a1204;color:#ffd76a;font-size:12.5px;font-weight:800;border:0;cursor:pointer;white-space:nowrap}
 #phint.ok{background:linear-gradient(90deg,#7fd38a,#4caf50);color:#06200a}
-#cbtn{display:none}
+#cbtn{display:none}#mpBtn{display:none}
 .pane{display:flex;flex-direction:column;min-height:0;background:linear-gradient(rgba(70,40,8,.10),rgba(70,40,8,.2)),url(bg-parchment.jpg) center/cover,#9a7230;box-shadow:inset 0 0 46px rgba(40,20,4,.4)}
 .ph{text-align:center;margin:14px 22px 4px;padding:12px 20px;background:linear-gradient(180deg,rgba(32,18,7,.93),rgba(18,9,3,.95));border:1px solid #b8862e;border-radius:12px;box-shadow:0 5px 14px rgba(20,8,0,.5),inset 0 1px 0 rgba(255,225,140,.22)}.ph h2{font-size:26px;font-weight:900;letter-spacing:2px;color:#ffe9a8;text-shadow:0 2px 4px rgba(0,0,0,.8)}.ph p{color:#ecd7a6;font-size:14px;margin-top:3px;font-weight:600;text-shadow:0 1px 2px rgba(0,0,0,.7)}
 .grid{flex:1;overflow-y:auto;padding:12px 22px 24px;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px;align-content:start}
@@ -381,6 +381,7 @@ input[type=time],input[type=datetime-local]{color-scheme:dark}
  .cf{padding:10px 14px;gap:8px}.sum{cursor:pointer}.sum b{font-size:22px}
  #cbtn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:9px;border-radius:10px;border:1.5px solid var(--ac);background:rgba(224,176,64,.14);color:var(--ac2);font-size:14.5px;font-weight:800}
  #cbtn[hidden]{display:none}
+.sumL{display:inline-flex;align-items:center;gap:10px}#mpBtn{display:inline-flex;align-items:center;font:inherit;font-size:inherit;line-height:1.2;padding:4px 10px;border:1.5px dashed var(--ac);border-radius:999px;background:rgba(224,176,64,.12);color:var(--ac2);cursor:pointer}#mpBtn[hidden]{display:none}
  #cbtn.pulse{animation:cbp 1.2s ease 2}
  @keyframes cbp{0%,100%{box-shadow:0 0 0 0 rgba(224,176,64,0)}50%{box-shadow:0 0 0 6px rgba(224,176,64,.45);background:rgba(224,176,64,.32)}}
  .go{padding:12px;font-size:16px}.hint{font-size:11px}
@@ -433,7 +434,7 @@ input[type=time],input[type=datetime-local]{color-scheme:dark}
   <div class="ch"><h3>📦 訂單明細</h3><button onclick="clearCart()">清空</button></div>
   <div id="dlvBar" style="display:none"></div><div class="pbar" id="pbar"></div>
   <div class="cl" id="cl"></div>
-  <div class="cf"><button type="button" id="cbtn" hidden onclick="toggleCart()">🧾 查看已點餐點・修改數量 ▲</button><div id="phint"></div><div class="sum" onclick="toggleCart()"><span id="cnt">共 0 項</span><b id="tot">$0</b></div>
+  <div class="cf"><button type="button" id="cbtn" hidden onclick="toggleCart()">🧾 查看已點餐點・修改數量 ▲</button><div id="phint"></div><div class="sum" onclick="toggleCart()"><span class="sumL"><span id="cnt">共 0 項</span><button type="button" id="mpBtn" hidden onclick="event.stopPropagation();multiQuick()">👥 多人分開點</button></span><b id="tot">$0</b></div>
    <button class="go" id="go" disabled onclick="openCheckout()">下一步：填寫取餐資訊</button></div>
  </aside>
 </div>
@@ -1382,6 +1383,11 @@ function qty(j,d){const e=cart[j];if(!e)return;if(d<0&&isMultiNoodle(e)&&prodQty
 function removeItem(j){cart.splice(j,1);renderCart();renderGrid()}
 function clearCart(){OVR={};cart=[];CK.people=[newP()];curP=0;renderCart();renderGrid()}
 function selPerson(i){curP=i;renderCart();renderGrid()}
+function multiQuick(){            // 手機：不用展開明細，直接開始多人分開點
+  const c=document.querySelector('.cart');if(!c.classList.contains('cart-open'))toggleCart();
+  addPerson();toast('已新增第 2 位：接下來點的餐會算在這一位，可以輸入姓名');
+  setTimeout(()=>{const p=$('pbar');if(p)p.scrollIntoView({block:'nearest',behavior:'smooth'})},50);
+}
 function addPerson(){CK.people.push(newP());curP=CK.people.length-1;renderCart();renderGrid()}
 function delPerson(i){
   const n=cart.filter(x=>x.p===i).length;
@@ -1421,6 +1427,7 @@ function renderCart(){
   $('cnt').textContent=`共 ${n} 項`+(PR&&PR.disc?`・🎉 已省 $${PR.disc}`:'')+(PR&&PR.gifts.length?'・🎁 有贈品':'')+(multi?`・正在幫「${plabel(curP)}」點餐`:'');$('tot').textContent=DLV?'🛵 外送':'$'+t;$('go').disabled=!n||(isClosed()&&!DLV);
   dlvBarRender();
   // 手機：明顯的「查看已點餐點」按鈕（有點餐才出現；數量增加時閃一下提醒客人可以點開）
+  const mp=$('mpBtn');if(mp)mp.hidden=!n||CK.people.length>1;   // 手機：共 X 項旁邊的「多人分開點」
   const cb=$('cbtn');if(cb){cb.hidden=!n;if(n>(window._lastN||0)&&!document.querySelector('.cart').classList.contains('cart-open')){cb.classList.remove('pulse');void cb.offsetWidth;cb.classList.add('pulse')}if(!n){document.querySelector('.cart').classList.remove('cart-open');window._nudgeDone=false}window._lastN=n}
   // 底部優惠提醒：最接近門檻的一則；剛達成的優惠跳通知
   const ph=$('phint');
