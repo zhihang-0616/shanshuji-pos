@@ -6,12 +6,28 @@
       "**/.*",
       "**/node_modules/**",
       "*.gs",
-      "*.md"
+      "*.md",
+      "admin.html"
     ],
     "headers": [
       {
         "source": "**/*.@(html|js|json)",
-        "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      }
+    ],
+    "rewrites": [
+      {
+        "source": "/admin.html",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/admin",
+        "destination": "/index.html"
       }
     ]
   }
