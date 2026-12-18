@@ -402,6 +402,7 @@ input[type=time],input[type=datetime-local]{color-scheme:dark}
 .gr .gmn{margin-top:4px;max-width:100%;font-size:12px}
 .gr input.pi,.gr select.pi{padding:3px 6px!important;font-size:13px!important;border-radius:6px!important;height:30px;box-sizing:border-box;min-width:0}
 .gr select.gu{padding:3px 2px!important}
+.multi-btn{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;padding:10px 14px;border:2px dashed var(--ac);border-radius:12px;background:rgba(224,176,64,.12);color:var(--tx);cursor:pointer;text-align:left;font:inherit}.multi-btn b{font-size:16px;color:var(--ac2,#ffe9a8)}.multi-btn small{font-size:12.5px;color:var(--mu);line-height:1.35}.multi-btn:hover{background:rgba(224,176,64,.22)}
 </style></head>
 <body id="bodyRoot">
 <header class="top">
@@ -1401,9 +1402,9 @@ function renderCart(){
   const P=CK.people,multi=P.length>1;
   $('pbar').innerHTML=multi
     ?`<div class="chips">${P.map((pp,i)=>`<button class="chip${i===curP?' on':''}" onclick="selPerson(${i})">👤 ${esc(plabel(i))}</button>`).join('')}<button class="chip" onclick="addPerson()">＋ 新增一位</button></div>
-      <div style="display:flex;gap:6px"><input id="pName" value="${esc(P[curP].name)}" placeholder="這份餐點是給誰的？（選填）" oninput="CK.people[curP].name=this.value" onchange="renderCart()"><button class="chip" onclick="delPerson(${curP})">移除此位</button></div>
+      <div style="display:flex;gap:6px"><input id="pName" value="${esc(P[curP].name)}" placeholder="輸入姓名（選填）" oninput="CK.people[curP].name=this.value" onchange="renderCart()"><button class="chip" onclick="delPerson(${curP})">移除此位</button></div>
       <div class="hint">目前點的餐會加到「${esc(plabel(curP))}」，全部點完再一次送單</div>`
-    :`<button class="chip" onclick="addPerson()" style="align-self:flex-start">＋ 幫別人一起點（分開計）</button>`;
+    :`<button class="multi-btn" onclick="addPerson()"><b>👥 多人分開點</b><small>一張單幫好幾個人點，每個人的餐分開列、分開算金額</small></button>`;
   const row=(x,j)=>`<div class="ci"><div class="cr"><button class="del-btn" onclick="removeItem(${j})" title="刪除">✕</button><span class="t">${esc(x.name)}</span><span class="p">${DLV?'':'$'+x.price*x.qty}</span></div>
    <div class="stp"><button onclick="qty(${j},-1)">−</button><span>${x.qty}</span><button onclick="qty(${j},1)">+</button></div></div>`;
   let h;
@@ -3580,7 +3581,7 @@ function openMenuFolderOld(){
 }
 /* 📁 更多：同類放在一起（店員只看得到能用的） */
 const MORE_GROUPS=[
-  ['📊 報表與紀錄',[['💵 日報表','openDayReport()',1],['📅 月度損益報告','openMonthReport()',1],['📊 營業統計','openStats()',1],['🗂 歷史訂單與匯出','openHistory()',1],['🧾 操作紀錄','openLogs()',1]]],
+  ['📊 報表與紀錄',[['📊 營業統計','openStats()',1],['💵 日報表','openDayReport()',1],['📅 月度損益報告','openMonthReport()',1],['🗂 歷史訂單與匯出','openHistory()',1],['🧾 操作紀錄','openLogs()',1]]],
   ['🍱 菜單與成本',[['✏️ 菜單編輯','openMenuEditor()',1],['🧮 成本計算表','ctOpen()',1],['🖨️ 菜單看板','mbOpen()',1]]],
   ['🎉 行銷與客人',[['🎉 優惠活動','openPromos()',1],['📢 公告與跑馬燈','openNoticeSettings()',1],['🎁 客人招待清單','openCompList()',0],['⭐ 常客名單','openCustList()',0],['⭐ 常客分級與提示文字','openTierSettings()',1]]],
   ['🏪 店務設定',[['⏰ 營業時間與公休日','openHoursSettings()',1],['🖨 出單設定（出單機、錢櫃）','openPrnSettings()',1],['🖥 客顯螢幕','openCdSettings()',1],['💾 資料備份','openBackup()',1]]],
@@ -3882,7 +3883,7 @@ function renderEdit(){
    ${pblocks}
    <div class="fm-sec">
     <div class="fm-row"><b>配備</b><div class="chips">${['需熱食','需餐具','不需餐具',...ED.gear.filter(x=>!['需熱食','需餐具','不需餐具'].includes(x))].map(v=>`<button class="chip${ED.gear.includes(v)?' on':''}" onclick="edGear('${v}')">${v}</button>`).join('')}</div></div>
-    <div class="fm-row"><button class="chip" onclick="edAddPerson()">＋ 新增一位（分開計）</button></div>
+    <div class="fm-row"><button class="chip" onclick="edAddPerson()">👥 新增一位（分開算金額）</button></div>
    </div>
    <div class="fm-sec">
     <div class="fm-title">餐點明細（品名 / 單價 / 數量${multi?' / 歸屬':''}）</div>
