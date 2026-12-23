@@ -104,6 +104,9 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .card:hover{border-color:var(--ac);transform:translateY(-2px);box-shadow:0 6px 12px rgba(var(--acr2),.15)}.card:active{transform:scale(.98)}
 .card.sold-out{opacity:.85;filter:grayscale(100%) brightness(.8)}
 .card.sold-out .n{padding-right:66px}
+.card.paused{filter:grayscale(100%) brightness(.85);opacity:.9;cursor:not-allowed}.is-admin .card.paused{filter:none;opacity:1;cursor:pointer;border-style:dashed;border-color:#f5b800}
+.card .bp{display:inline-block;margin-top:6px;font-size:12px;font-weight:800;color:#ffe0a0;background:rgba(0,0,0,.45);border:1px solid rgba(255,200,90,.55);border-radius:8px;padding:2px 8px}
+.ph .bpn{margin-top:6px;color:#ffd27a;font-weight:800}.nv.bpz small{color:#ffd27a;opacity:1;font-weight:800}
 .pchip{display:inline-flex;gap:2px}
 #mBox input[type=checkbox]{width:18px;height:18px;flex:none;padding:0;margin:0 4px 0 0;accent-color:var(--ok)}
 .mrow{display:flex;align-items:center;gap:8px;padding:6px 4px;border-bottom:1px solid rgba(255,255,255,.07)}
@@ -530,6 +533,8 @@ function fbReady(){
   FB.onValue(FB.ref(FB.db,'shop/ovr'),sn=>{SHOP.ovr=sn.val();updateStatusDisplay()});
   FB.onValue(FB.ref(FB.db,'shop/vac'),sn=>{SHOP.vac=sn.val();updateStatusDisplay();infoRender()});
   FB.onValue(FB.ref(FB.db,'shop/wait'),sn=>{SHOP.wait=sn.val();updateStatusDisplay()});
+  FB.onValue(FB.ref(FB.db,'shop/pause'),sn=>{SHOP.pause=sn.val()||{};brandRefresh(true);infoRender()});
+  FB.onValue(FB.ref(FB.db,'shop/bvac'),sn=>{SHOP.bvac=sn.val()||{};brandRefresh(true);infoRender()});
   FB.onValue(FB.ref(FB.db,'shop/notice'),sn=>{SHOP.notice=sn.val();annRender()});
   FB.onValue(FB.ref(FB.db,'soldOut'),sn=>{
     const v=sn.val()||{};
@@ -643,6 +648,8 @@ function updateStatusDisplay(){
     if(wm>0){bn.className='bn-info';bn.textContent=isAdmin?`目前狀態：營業中${st.why!=='依營業時間'?`（${st.why}）`:''}　預估等候約 ${wm} 分鐘（${man?'手動設定':'預設'}）`:`⏱ 目前約等候 ${wm} 分鐘`}
     else{bn.className='';bn.textContent=isAdmin&&st.why!=='依營業時間'?`目前狀態：營業中（${st.why}）`:''}
   }
+  {const _bn=(typeof brandNotes==='function')?brandNotes(false):[];   // 品牌暫停／休假：上方橫條也提醒
+   if(_bn.length){bn.textContent=(bn.textContent?bn.textContent+'　｜　':'')+_bn.join('　｜　');if(!bn.className)bn.className='bn-info'}}
   renderCart();
 }
 /* ===== 預估等候時間：店家端依「進行中的單數」和「最近出餐速度」估算，客人看得到；也可手動設定 ===== */
@@ -680,6 +687,123 @@ async function clearWaitManual(){
   try{await FB.remove(FB.ref(FB.db,'shop/wait/manual'));logAct('營業狀態',null,'',`預估等候時間恢復預設 ${WAIT_DEF} 分鐘`)}catch(e){alert('設定失敗：'+(e.code||e.message));return}
   if(SHOP.wait)delete SHOP.wait.manual;updateStatusDisplay();openStatusSelector();
 }
+/* ===== 品牌暫停／品牌休假（2026-12-23）=====
+   去中心鹹水雞＝「厝邊溫食」以外的所有群組；厝邊溫食＝群組名稱有「厝邊溫食」的群組。
+   ⏸ 暫時停止供應（shop/pause/<品牌>）：客人看得到但變灰、不能點，顯示「預計幾點恢復販售」；時間到自動恢復。
+   🌴 品牌臨時休假（shop/bvac/<品牌>）：客人那邊直接隱藏該品牌的品項；期間結束自動恢復。
+   店家 POS 兩種都看得到，點的時候跳提醒，確定後可以點。公告跑馬燈、店家資訊列會自動加上說明。 */
+const BRANDS={chicken:'去中心鹹水雞',warm:'厝邊溫食'};
+const brandOfCi=ci=>{const c=MENU[ci];return c&&/厝邊溫食/.test(c.k||'')?'warm':'chicken'};
+function brandState(b,t){
+  t=t||svNow();
+  const v=(SHOP.bvac||{})[b];
+  if(v&&+v.from<=t&&t<+v.to)return{kind:'vac',b,from:+v.from,until:+v.to,reason:v.reason||''};
+  const p=(SHOP.pause||{})[b];
+  if(p&&+p.from<=t&&t<+p.until)return{kind:'pause',b,from:+p.from,until:+p.until,reason:p.reason||''};
+  return null;
+}
+const brandBlockCi=ci=>ci>=0&&MENU[ci]?brandState(brandOfCi(ci)):null;
+const brandBlockId=id=>brandBlockCi(MENU.indexOf(catOf(baseId(id))));
+const bMD=ms=>dayLabel(bizDay(ms)).slice(5,10);
+function brandBackTxt(st){                                  // 「預計 19:30 恢復販售」「明天恢復販售」「12/26 恢復販售」
+  const u=st.until,t=svNow(),d=bizDay(u-1),today=bizDay(t);
+  if(u===dayStartMs(bizDay(u)))return bizDay(u)===shiftDay(today,1)?'明天恢復販售':bMD(u)+' 恢復販售';
+  return(d===today?'預計 ':bMD(u)+' ')+twHM(u)+' 恢復販售';
+}
+function brandLine(st,withOther){
+  const n=BRANDS[st.b],o=st.b==='warm'?'chicken':'warm';
+  const other=withOther&&!brandState(o)?`（${BRANDS[o]}照常營業）`:'';
+  if(st.kind==='vac')return`🌴 ${n} 臨時休假 ${bMD(st.from)}～${bMD(st.until-1)}${st.reason?'：'+st.reason:''}${other}`;
+  return`⏸ ${n} 暫停供應，${brandBackTxt(st)}${st.reason?'（'+st.reason+'）':''}${other}`;
+}
+function brandNotes(upcoming){                              // 目前生效的（upcoming=true 再加 7 天內預排的）
+  const t=svNow(),L=[];
+  Object.keys(BRANDS).forEach(b=>{
+    const st=brandState(b,t);if(st){L.push(brandLine(st,true));return}
+    if(!upcoming)return;
+    const v=(SHOP.bvac||{})[b],p=(SHOP.pause||{})[b];
+    if(v&&+v.from>t&&+v.from-t<7*DAYMS)L.push(`🌴 ${BRANDS[b]} ${bMD(+v.from)}～${bMD(+v.to-1)} 臨時休假`);
+    else if(p&&+p.from>t&&+p.from-t<7*DAYMS)L.push(`⏸ ${BRANDS[b]} ${bMD(+p.from)} 暫停供應`);
+  });
+  return L;
+}
+let brandSig='';
+function brandRefresh(force){                               // 狀態有變（設定、或時間到）才重畫
+  const sig=JSON.stringify(Object.keys(BRANDS).map(b=>{const s=brandState(b);return s?[s.kind,s.until,s.reason]:0}))+'|'+brandNotes(true).join('|');
+  if(!force&&sig===brandSig)return;
+  brandSig=sig;
+  try{renderNav();renderGrid();annRender();updateStatusDisplay()}catch(e){}
+  if(!isAdmin&&typeof dropSoldFromCart==='function')dropSoldFromCart('以下品項目前暫停供應或休假，已從購物車移除：');
+}
+setInterval(()=>brandRefresh(false),20000);
+function brandConfirm(id,name){                             // 店家點暫停／休假中的品項：跳提醒，確定才加入
+  const st=brandBlockId(id);if(!st)return true;
+  const what=st.kind==='vac'?`臨時休假中（${bMD(st.from)}～${bMD(st.until-1)}）`:`暫停供應中（${brandBackTxt(st)}）`;
+  return confirm(`「${name}」是${BRANDS[st.b]}的品項，目前${what}。\n\n確定還是要點嗎？`);
+}
+
+/* ⏸ 暫時停止供應：設定畫面（左上角「營業狀態」裡面） */
+let PAUSE_B='warm';
+function pauseForm(b){
+  if(b)PAUSE_B=b;b=PAUSE_B;
+  const t=svNow(),def=twHM(tenUp(t+60*60000)),tmr=dashDay(shiftDay(bizDay(t),1));
+  const row=k=>{const st=brandState(k,t),p=(SHOP.pause||{})[k],fut=p&&+p.from>t?p:null;
+    return`<div class="fm-line"><span><b>${BRANDS[k]}</b>：${st?esc(brandLine(st,false)):fut?`預排 ${bMD(+fut.from)} 暫停供應`:'<span style="color:var(--ok)">供應中</span>'}</span>${(st&&st.kind==='pause')||fut?`<button class="chip sm" onclick="pauseClear('${k}')">↩ 馬上恢復</button>`:''}</div>`};
+  const bb=k=>`<button class="opt-btn ${b===k?'selected':''}" style="flex:1" onclick="pauseForm('${k}')">${BRANDS[k]}${b===k?'　✓':''}</button>`;
+  $('mBox').className='m-box';
+  $('mBox').innerHTML=`<h3>⏸ 暫時停止供應</h3>
+   <div class="fm-sec" style="margin:0 0 10px">${row('chicken')}${row('warm')}</div>
+   <div class="fm-title" style="font-size:14px">① 哪一個品牌暫停？</div>
+   <div style="display:flex;gap:8px;margin-bottom:10px">${bb('chicken')}${bb('warm')}</div>
+   <div class="fm-title" style="font-size:14px">② 原因（選填，客人看得到）</div>
+   <input id="pzWhy" maxlength="40" placeholder="例如：師傅臨時有事、食材已用完" style="width:100%;box-sizing:border-box;margin-bottom:10px">
+   <div class="fm-title" style="font-size:14px">③ 暫停多久？（按下去就生效）</div>
+   <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+    <button class="opt-btn" onclick="pauseSet('min',30)">30 分鐘</button>
+    <button class="opt-btn" onclick="pauseSet('min',60)">1 小時</button>
+    <button class="opt-btn" onclick="pauseSet('min',120)">2 小時</button>
+   </div>
+   <div class="fm-row" style="margin-top:8px"><b>暫停到</b><input type="time" id="pzT" value="${def}"><button class="chip sm" onclick="pauseSet('until')">確定</button></div>
+   <button class="opt-btn" style="width:100%;margin-top:8px" onclick="pauseSet('today')">今天休息（明天自動恢復）</button>
+   <div class="fm-row" style="margin-top:8px"><b>指定日期休息</b><input type="date" id="pzD" value="${tmr}"><button class="chip sm" onclick="pauseSet('date')">確定</button></div>
+   <div class="modal-tip" style="text-align:left">暫停期間，客人看得到該品牌的品項，但會變灰色、不能點，並顯示「預計幾點恢復販售」；公告跑馬燈會自動說明，時間到自動恢復。店家 POS 點的時候會提醒，確定後還是可以點。</div>
+   <div class="m-btns"><button class="btn-cancel" onclick="openStatusSelector()">返回</button></div>`;
+  $('modal').classList.add('open');
+}
+async function pauseSet(kind,arg){
+  const b=PAUSE_B,t=svNow(),reason=String(($('pzWhy')||{}).value||'').trim().slice(0,40);
+  let from=t,until;
+  if(kind==='min')until=t+arg*60000;
+  else if(kind==='until'){until=prepEndMs(($('pzT')||{}).value);if(isNaN(until)){alert('請輸入正確的時間（24 小時制，例如 19:30）');return}}
+  else if(kind==='today')until=dayStartMs(shiftDay(bizDay(t),1));
+  else if(kind==='date'){
+    const d=String(($('pzD')||{}).value||'').replace(/-/g,'');
+    if(!/^\d{8}$/.test(d)){alert('請選擇日期');return}
+    from=dayStartMs(d);until=dayStartMs(shiftDay(d,1));
+    if(until<=t){alert('這個日期已經過了');return}
+    if(from<t)from=t;
+  }
+  if(!(until>t)){alert('時間不正確');return}
+  if(until-t>31*DAYMS){alert('最多只能預排 31 天內');return}
+  const v={from,until,reason,at:t,by:whoAmI()};
+  SHOP.pause={...(SHOP.pause||{}),[b]:v};closeModal();brandRefresh(true);
+  const st=brandState(b);
+  toast(st?`⏸ ${BRANDS[b]}已暫停供應，${brandBackTxt(st)}`:`⏸ 已預排：${BRANDS[b]} ${bMD(from)} 暫停供應`);
+  try{await FB.set(FB.ref(FB.db,'shop/pause/'+b),v);logAct('營業狀態',null,'',`${BRANDS[b]}暫時停止供應：${twHM(from)}${from>t+60000?'（'+bMD(from)+'）':''} 到 ${bMD(until-1)} ${twHM(until)}${reason?'，原因：'+reason:''}`)}
+  catch(e){alert('同步失敗：'+(e.code||e.message))}
+}
+async function pauseClear(b){
+  if(SHOP.pause)delete SHOP.pause[b];brandRefresh(true);
+  try{await FB.remove(FB.ref(FB.db,'shop/pause/'+b));logAct('營業狀態',null,'',`${BRANDS[b]}恢復供應`)}catch(e){alert('同步失敗：'+(e.code||e.message));return}
+  toast(`✅ ${BRANDS[b]}已恢復供應`);pauseForm(b);
+}
+async function bvacClear(b){
+  if(!confirm(`取消「${BRANDS[b]}」的臨時休假？`))return;
+  if(SHOP.bvac)delete SHOP.bvac[b];brandRefresh(true);
+  try{await FB.remove(FB.ref(FB.db,'shop/bvac/'+b));logAct('營業狀態',null,'',`取消${BRANDS[b]}臨時休假`)}catch(e){alert('同步失敗：'+(e.code||e.message));return}
+  toast(`✅ 已取消${BRANDS[b]}的臨時休假`);vacForm();
+}
+
 function openStatusSelector(){
   if(!isAdmin)return;
   const t=svNow(),st=curStatus(t);
@@ -687,12 +811,13 @@ function openStatusSelector(){
   const b=(label,on,click)=>`<button class="opt-btn ${on?'selected':''}" onclick="${click}">${label}${on?'　✓ 目前':''}</button>`;
   $('mBox').className='m-box';
   $('mBox').innerHTML=`<h3>營業狀態</h3>
-   <div class="modal-tip" style="text-align:left">目前：<b>${st.s}</b>　${st.why}${st.until?`（至 ${twHM(st.until)}）`:''}<br>營業時間：${schedTxt()}<br>${vac?`臨時休假：${dayLabel(bizDay(+SHOP.vac.from)).slice(0,10)} 至 ${dayLabel(bizDay(+SHOP.vac.to-1)).slice(0,10)}<br>`:''}到了營業時間會自動變成營業中，打烊時間到了會自動變成休息中；你也可以隨時手動切換，到下一個營業時段會自動恢復。</div>
+   <div class="modal-tip" style="text-align:left">目前：<b>${st.s}</b>　${st.why}${st.until?`（至 ${twHM(st.until)}）`:''}<br>營業時間：${schedTxt()}<br>${vac?`臨時休假：${dayLabel(bizDay(+SHOP.vac.from)).slice(0,10)} 至 ${dayLabel(bizDay(+SHOP.vac.to-1)).slice(0,10)}<br>`:''}${brandNotes(true).map(x=>esc(x)+'<br>').join('')}到了營業時間會自動變成營業中，打烊時間到了會自動變成休息中；你也可以隨時手動切換，到下一個營業時段會自動恢復。</div>
    <div class="opt-list">
     ${b('🟢 營業中',st.s==='營業中',"setState('open')")}
     ${b('🔴 休息中',st.s==='休息中',"setState('closed')")}
     ${b('🟡 備料中',st.s==='備料中',"prepForm()")}
-    <button class="opt-btn" onclick="vacForm()">🌴 臨時休假</button>
+    <button class="opt-btn" onclick="pauseForm()">⏸ 暫時停止供應${Object.keys(BRANDS).some(k=>{const x=brandState(k);return x&&x.kind==='pause'})?'　（暫停中）':''}</button>
+    <button class="opt-btn" onclick="vacForm()">🌴 臨時休假${Object.keys(BRANDS).some(k=>{const x=brandState(k);return x&&x.kind==='vac'})?'　（品牌休假中）':''}</button>
     ${(ovr||vac)?'<button class="opt-btn" onclick="clearOvr()">↩ 恢復依營業時間自動切換</button>':''}
    </div>
    <div class="fm-sec" style="margin:10px 0"><div class="fm-title" style="font-size:13px">預估等候時間（客人看得到）</div>
@@ -809,16 +934,28 @@ async function savePrep(){
 }
 function vacForm(){
   const d=dashDay(today8());
+  const t=svNow(),rb=(v,l,c)=>`<label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-size:15px;cursor:pointer"><input type="radio" name="vacB" value="${v}"${c?' checked':''} style="width:18px;height:18px;margin:0">${l}</label>`;
+  const cur=Object.keys(BRANDS).map(k=>{const v=(SHOP.bvac||{})[k];return v&&+v.to>t?`<div class="fm-line"><span>🌴 <b>${BRANDS[k]}</b> ${bMD(+v.from)}～${bMD(+v.to-1)} 休假${+v.from<=t?'（休假中）':''}</span><button class="chip sm" onclick="bvacClear('${k}')">取消休假</button></div>`:''}).join('');
   $('mBox').innerHTML=`<h3>🌴 臨時休假</h3>
+   ${cur?`<div class="fm-sec" style="margin:0 0 10px">${cur}</div>`:''}
+   <div class="fm-row" style="gap:18px;flex-wrap:wrap"><b>誰休假</b>${rb('all','全店',true)}${rb('chicken',BRANDS.chicken)}${rb('warm',BRANDS.warm)}</div>
    <div class="fm-row"><b>從</b><input type="date" id="vacS" value="${d}"></div>
    <div class="fm-row"><b>到</b><input type="date" id="vacE" value="${d}"></div>
-   <div class="modal-tip" style="text-align:left">休假期間（以營業日計算，每日 02:00 換日）客人無法點餐，期間結束後自動恢復依營業時間。</div>
+   <div class="modal-tip" style="text-align:left">以營業日計算（每日 02:00 換日），期間結束後自動恢復。<br><b>全店</b>：客人完全無法點餐。<br><b>單一品牌</b>：客人那邊<b>直接隱藏</b>該品牌的品項，另一個品牌照常營業；公告跑馬燈會自動說明。店家 POS 點的時候會提醒，確定後還是可以點。</div>
    <div class="m-btns"><button class="btn-cancel" onclick="openStatusSelector()">返回</button><button class="btn-confirm" onclick="saveVac()">確定休假</button></div>`;
 }
 async function saveVac(){
   const a=$('vacS').value.replace(/-/g,''),b=$('vacE').value.replace(/-/g,'');
   if(!/^\d{8}$/.test(a)||!/^\d{8}$/.test(b)||b<a){alert('請選擇正確的日期（結束日不能早於開始日）');return}
   const v={from:dayStartMs(a),to:dayStartMs(shiftDay(b,1)),at:svNow(),by:whoAmI()};
+  const who=(document.querySelector('input[name=vacB]:checked')||{}).value||'all';
+  if(who!=='all'){
+    if(v.to<=svNow()){alert('這段日期已經過了');return}
+    SHOP.bvac={...(SHOP.bvac||{}),[who]:v};closeModal();brandRefresh(true);toast(`🌴 已設定：${BRANDS[who]} ${bMD(v.from)}～${bMD(v.to-1)} 臨時休假`);
+    try{await FB.set(FB.ref(FB.db,'shop/bvac/'+who),v);logAct('營業狀態',null,'',`${BRANDS[who]}臨時休假：${dayPlain(a)} 至 ${dayPlain(b)}`)}
+    catch(e){alert('休假設定同步失敗：'+(e.code||e.message))}
+    return;
+  }
   SHOP.vac=v;updateStatusDisplay();closeModal();
   try{await FB.set(FB.ref(FB.db,'shop/vac'),v);logAct('營業狀態',null,'',`臨時休假：${dayPlain(a)} 至 ${dayPlain(b)}`)}
   catch(e){alert('休假設定同步失敗：'+(e.code||e.message))}
@@ -961,9 +1098,10 @@ function renderNav(){
   if(!isAdmin&&!catVisible(cur)){const v=MENU.findIndex((c,i)=>catVisible(i));if(v>=0)cur=v}
   const pzN=pzList().length;if(!pzN)PZ=false;
   $('nav').innerHTML=(pzN?`<button class="nv pz${PZ?' on':''}" onclick="PZ=true;MQ='';{const _q=$('mq');if(_q)_q.value=''}renderNav();renderGrid()"><span class="pzn">${pzN}</span><i>🎉</i><b>優惠專區</b><small>限時優惠</small></button>`:'')+MENU.map((c,i)=>{
-    const [t,s]=split(c.k);
+    const [t,s0]=split(c.k);
     if(!catVisible(i))return '';
-    return `<button class="nv${i===cur&&!PZ?' on':''}${soldOutCats[catKey(i)]?' sold-out so-'+(soldOutCats[catKey(i)]===true?'forever':'day'):''}" onclick="PZ=false;cur=${i};MQ='';{const _q=$('mq');if(_q)_q.value=''}renderNav();renderGrid()">
+    const _b=brandBlockCi(i),s=_b?(_b.kind==='vac'?'休假中':'暫停供應'):s0;
+    return `<button class="nv${_b?' bpz':''}${i===cur&&!PZ?' on':''}${soldOutCats[catKey(i)]?' sold-out so-'+(soldOutCats[catKey(i)]===true?'forever':'day'):''}" onclick="PZ=false;cur=${i};MQ='';{const _q=$('mq');if(_q)_q.value=''}renderNav();renderGrid()">
       ${isAdmin?`<span class="sov" onclick="event.stopPropagation();soMenu(event,'cat',${i})">⌄</span>${soldOutCats[catKey(i)]?`<span class="sodot ${soldOutCats[catKey(i)]===true?'forever':'day'}" title="${soldOutCats[catKey(i)]===true?'無期限售完':'今日售完'}"></span>`:''}`:''}
       <i>${c.ic}</i><b>${esc(t)}</b><small>${esc(s)}</small></button>`;
   }).join('');
@@ -1023,22 +1161,24 @@ function renderGrid(){
         const q=cart.filter(x=>x.id.split('_')[0]===it.id&&x.p===curP).reduce((a,x)=>a+x.qty,0);
         const left=stockLeft(it.id),sold=cs||soldOutItems[it.id]||left<=0;
         const sk=sold?((cs||soldOutItems[it.id])===true||!(cs||soldOutItems[it.id])?'forever':'day'):'';
-        return `<div class="card${sold?' sold-out so-'+sk:''}" onclick="handleCardClick('${it.id}')">${q?`<i class="qb">${q}</i>`:''}${soCardBits(it.id,cs)}<div class="m"><div class="n">${esc(it.name)}</div></div><div class="f"><span class="price">${it.price}</span>${left!==Infinity&&left>0?`<span class="stk${left<=3?' low':''}">剩 ${left}</span>`:''}<span class="add">+</span></div></div>`}).join('');
+        const B2=!sold&&brandBlockCi(ci);
+        return `<div class="card${sold?' sold-out so-'+sk:''}${B2?' paused':''}" onclick="handleCardClick('${it.id}')">${q?`<i class="qb">${q}</i>`:''}${soCardBits(it.id,cs)}<div class="m"><div class="n">${esc(it.name)}</div>${B2?`<div class="bp">${B2.kind==='vac'?'🌴 臨時休假中':'⏸ '+esc(brandBackTxt(B2))}</div>`:''}</div><div class="f"><span class="price">${it.price}</span>${left!==Infinity&&left>0?`<span class="stk${left<=3?' low':''}">剩 ${left}</span>`:''}<span class="add">+</span></div></div>`}).join('');
     });
     $('grid').innerHTML=hh||'<div style="grid-column:1/-1;text-align:center;color:var(--mu);padding:30px">找不到符合的餐點</div>';
     return;
   }
   if(PZ){renderPromoZone();return}
-  const c=MENU[cur],[t,s]=split(c.k),catSold=soldOutCats[catKey(cur)];
-  $('ph').innerHTML=`<h2>${esc(t)}</h2><p>${esc(c.note||s||'').replace(/\n/g,'<br>')}</p>`;
+  const c=MENU[cur],[t,s]=split(c.k),catSold=soldOutCats[catKey(cur)],BS=brandBlockCi(cur);
+  $('ph').innerHTML=`<h2>${esc(t)}</h2><p>${esc(c.note||s||'').replace(/\n/g,'<br>')}</p>${BS?`<p class="bpn">${esc(brandLine(BS,false))}</p>`:''}`;
   $('grid').className='grid'+(c.combo?' wide':'');
   const card=(it,extra)=>{
     const q=cart.filter(x=>x.id.split('_')[0]===it.id&&x.p===curP).reduce((a,x)=>a+x.qty,0);
     const left=stockLeft(it.id),sold=catSold||soldOutItems[it.id]||left<=0;
     const sk=sold?((catSold||soldOutItems[it.id])===true||!(catSold||soldOutItems[it.id])?'forever':'day'):'';
-    return `<div class="card${c.combo?' wd':''}${sold?' sold-out so-'+sk:''}" onclick="handleCardClick('${it.id}')"${isAdmin&&sold?' title="已售完：點一下可強制加入（補單用）"':''}>
+    const bp=BS&&!sold;
+    return `<div class="card${c.combo?' wd':''}${sold?' sold-out so-'+sk:''}${bp?' paused':''}" onclick="handleCardClick('${it.id}')"${isAdmin&&sold?' title="已售完：點一下可強制加入（補單用）"':''}>
       ${q?`<i class="qb">${q}</i>`:''}${soCardBits(it.id,catSold)}
-      <div class="m"><div class="n">${esc(it.name)}</div>${extra||''}</div>
+      <div class="m"><div class="n">${esc(it.name)}</div>${bp?`<div class="bp">${BS.kind==='vac'?'🌴 臨時休假中':'⏸ '+esc(brandBackTxt(BS))}</div>`:''}${extra||''}</div>
       <div class="f"><span class="price">${it.price}</span>${left!==Infinity&&left>0?`<span class="stk${left<=3?' low':''}">剩 ${left}</span>`:''}<span class="add">+</span></div></div>`;
   };
   let h='';
@@ -1055,6 +1195,12 @@ function renderGrid(){
 function handleCardClick(id){
   if(isSoldOutMode){toggleItemSoldOut(id);return}
   if(isClosed()&&!DLV){toast('目前休息中，暫停接單');return}
+  const _bs=!DLV&&!OVR[baseId(id)]?brandBlockId(id):null;
+  if(_bs){                                                   // 品牌暫停供應／臨時休假：客人不能點；店家跳提醒，確定後可以點
+    if(!isAdmin){toast(`${BRANDS[_bs.b]}${_bs.kind==='vac'?'臨時休假中':'暫停供應中，'+brandBackTxt(_bs)}`);return}
+    if(!brandConfirm(id,(find(id)||{}).name||''))return;
+    OVR[baseId(id)]=true;
+  }
   const item=find(id);
   const _ci=MENU.indexOf(catOf(id));
   if((soldOutItems[id]||soldOutCats[catKey(_ci>=0?_ci:cur)]||stockLeft(id)<=0)&&!OVR[baseId(id)]){
@@ -1363,6 +1509,7 @@ function soldLine(id){
   for(let i=0;i<MENU.length;i++)if(MENU[i].items.some(x=>x.id===base)){ci=i;break}
   if(ci<0)return false;
   if(soldOutItems[base]||soldOutCats[catKey(ci)]||stockLeft(base)<=0)return true;
+  if(brandBlockCi(ci))return true;                       // 品牌暫停供應／臨時休假
   return String(id).split('_').slice(1).some(t=>choiceSold(t));
 }
 function dropSoldFromCart(msgPrefix){
@@ -1376,7 +1523,7 @@ function dropSoldFromCart(msgPrefix){
 }
 function add(name,price,id){
   if(EDADD){edPush(name,price,id);return}
-  if(!isAdmin&&!OVR[baseId(id)]&&soldLine(id)){toast('「'+name+'」已售完');return}
+  if(!isAdmin&&!OVR[baseId(id)]&&soldLine(id)){const _b=brandBlockId(id);toast('「'+name+'」'+(_b?(_b.kind==='vac'?'目前臨時休假中':'暫停供應中，'+brandBackTxt(_b)):'已售完'));return}
   if(!canAdd(id)){toast(`「${itemName(id)}」今日數量不足，無法再增加`);return}
   const e=cart.find(x=>x.id===id&&x.p===curP);
   if(e)e.qty++;else{const id0=baseId(id),inc=incText(find(id0),catOf(id0));cart.push(inc?{id,name,price,qty:1,p:curP,inc}:{id,name,price,qty:1,p:curP})}
@@ -2861,7 +3008,8 @@ function infoRender(){
     tel?`<span>📞 <a href="tel:${esc(tel.replace(/[^0-9+]/g,''))}">${esc(tel)}</a></span>`:'',
     h.open?`<span>🕒 營業時間 ${esc(h.open)}</span>`:'',
     `<span class="si-off">🚫 公休 ${h.off?esc(h.off):'無固定公休'}</span>`,
-    v?`<span class="si-off">🌴 臨時休假 ${esc(md(+v.from))}～${esc(md(+v.to-1))}</span>`:''
+    v?`<span class="si-off">🌴 臨時休假 ${esc(md(+v.from))}～${esc(md(+v.to-1))}</span>`:'',
+    ...brandNotes(true).map(x=>`<span class="si-off">${esc(x)}</span>`)
   ].filter(Boolean).join('');
   el.classList.add('on');
 }
@@ -2869,8 +3017,8 @@ const annCfg=()=>SHOP.notice||NOTICE_DEFAULT;
 function annRender(){
   ANN_READY=true;infoRender();
   const b=(annCfg().bar)||{},el=$('annBar');if(!el)return;
-  const txt=String(b.text||'').trim();
-  if(b.on&&txt){el.innerHTML=`<span>${esc(txt)}</span>`;el.style.setProperty('--ann-dur',Math.max(12,Math.round(txt.length*0.35))+'s');el.classList.add('on')}
+  const txt=[...brandNotes(false),b.on?String(b.text||'').trim():''].filter(Boolean).join('　｜　');   // 品牌暫停／休假的說明自動放最前面
+  if(txt){el.innerHTML=`<span>${esc(txt)}</span>`;el.style.setProperty('--ann-dur',Math.max(12,Math.round(txt.length*0.35))+'s');el.classList.add('on')}
   else{el.innerHTML='';el.classList.remove('on')}
   annMaybePop();
 }
@@ -3126,7 +3274,7 @@ const PROMO_TYPES={
   addon:{n:'加價購',ic:'🛍️',tip:'消費滿多少，就可以用優惠價加購指定品項（客人自己決定要不要加購；每張單限購幾份）'}
 };
 /* 客人端：售完（標示售完、群組售完、今日庫存賣完）的品項直接隱藏；店家端照常顯示（可強制補單） */
-const itemSold=(it,ci)=>!!(soldOutCats[catKey(ci)]||soldOutItems[it.id]||stockLeft(it.id)<=0);
+const itemSold=(it,ci)=>!!(soldOutCats[catKey(ci)]||soldOutItems[it.id]||stockLeft(it.id)<=0||(brandBlockCi(ci)||{}).kind==='vac');   // 品牌臨時休假：客人那邊也隱藏
 const custHide=(it,ci)=>!isAdmin&&itemSold(it,ci);
 const catVisible=ci=>{const c=MENU[ci];if(!c)return false;if(isAdmin)return true;if(soldOutCats[catKey(ci)])return false;return c.items.some(it=>!custHide(it,ci))};
 const promoItems=()=>MENU.flatMap(c=>c.items.map(it=>({id:it.id,name:it.name,price:+it.price||0})));
@@ -3540,7 +3688,7 @@ function renderPromoZone(onlyGrid){
   const hit=r=>PR&&(PR.lines.some(l=>l.id===r.id)||PR.gifts.some(g=>g.pid===r.id));
   if(!onlyGrid)$('ph').innerHTML=`<h2>🎉 優惠專區</h2><p>以下優惠會自動套用，不用輸入任何代碼${isAdmin?'（店內點餐）':''}</p>`;
   $('grid').className='grid';
-  const btn=(id,lab)=>`<button ${pzItemOK(id)?'':'disabled'} onclick="pzAdd('${id}')">${pzItemOK(id)?lab:`「${esc(pName(id))}」已售完`}</button>`;
+  const btn=(id,lab)=>{const bb=!isAdmin&&brandBlockId(id),ok=pzItemOK(id)&&!bb;return`<button ${ok?'':'disabled'} onclick="pzAdd('${id}')">${ok?lab:bb?`「${esc(pName(id))}」${bb.kind==='vac'?'臨時休假中':'暫停供應中'}`:`「${esc(pName(id))}」已售完`}</button>`};
   const h=L.map(r=>{
     const T=PROMO_TYPES[r.type]||{ic:'🎉',n:''},min=+r.min||0,ok=hit(r);
     let st='',bt='';
