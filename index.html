@@ -358,7 +358,7 @@ input[type=time],input[type=datetime-local]{color-scheme:dark}
  .brand-actions{flex-wrap:wrap;justify-content:center;gap:5px}
  .pill{padding:4px 10px;font-size:12px}.ibtn{padding:4px 10px;font-size:12px}.clock{font-size:11px}
  /* 店家：5 顆主按鈕排成一列（圖示＋短字），我的訂單收起來 */
- .is-admin .brand-actions{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;width:100%}
+ .is-admin .brand-actions{display:grid;grid-template-columns:repeat(6,1fr);gap:5px;width:100%}
  .is-admin .brand-center{width:100%}
  .is-admin .hb{display:flex !important;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:6px 2px;font-size:12px;font-weight:700;min-width:0}
  .is-admin .hb .hi{font-size:19px;margin:0;line-height:1.1}.is-admin .hb .tl{display:none}.is-admin .hb .ts{display:block}
@@ -416,6 +416,7 @@ input[type=time],input[type=datetime-local]{color-scheme:dark}
  <div class="brand-center">
   <div class="brand-row"><img class="logo" src="logo.png" alt="去中心鹹水雞"><b class="shop">去中心鹹水雞 X 厝邊溫食<small class="shop-s">(炒麵。燴飯專賣店)</small></b><span class="sep">｜</span><b class="sub">POS 點餐系統</b></div>
   <div class="brand-actions">
+   <button class="ibtn hb" id="planBtn" onclick="openPlanTop()"><span class="hi">🛒</span><span class="tl">採購支出</span><span class="ts">採購</span></button>
    <button class="ibtn hb" id="dlvBtn" onclick="openDelivery()"><span class="hi">🛵</span><span class="tl">外送出單</span><span class="ts">外送</span></button>
    <button class="ibtn hb" id="cashBtn" onclick="openCash()"><span class="hi">💵</span><span class="tl">收銀盤點</span><span class="ts">收銀</span></button>
    <button class="ibtn hb" id="ordersBtn" onclick="openOrders()"><span class="hi">📦</span><span class="tl">訂單管理</span><span class="ts">訂單</span></button>
@@ -2645,7 +2646,7 @@ function hdrLayout(){
 }
 addEventListener('resize',hdrLayout);setTimeout(hdrLayout,0);
 function setAdminUI(on){setTimeout(()=>{try{infoRender()}catch(e){}},0);
-  ['dlvBtn','cashBtn','ordersBtn','itemsBtn','soundBtn','adminBtn'].forEach(id=>$(id).style.display=on?'block':'none');
+  ['planBtn','dlvBtn','cashBtn','ordersBtn','itemsBtn','soundBtn','adminBtn'].forEach(id=>{const e=$(id);if(e)e.style.display=on?'block':'none'});
   $('logoutBtn').style.display='none';
   $('bodyRoot').classList.toggle('is-admin',on);
   try{renderNav();renderGrid()}catch(e){}           // 登入、登出後重畫：店家才有售完「⌄」
@@ -3025,7 +3026,7 @@ function annRender(){
 function annKey(p){const t=[p.title,p.text,p.link].join('|');let h=0;for(let i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))|0;return 'ann_seen_'+h}
 let annTries=0;
 function annMaybePop(){                                  // 客人每次打開點餐頁，先跳一次公告（同一個分頁只跳一次）
-  if(isAdmin)return;
+  if(isAdmin||ADMIN_PARAM)return;                        // 店家版不跳公告（要看到後台「公告與跑馬燈」）
   const p=annCfg().pop;if(!p||!p.on||!(p.title||p.text))return;
   try{if(sessionStorage.getItem(annKey(p)))return}catch(e){}
   if($('modal').classList.contains('open')){if(annTries++<20)setTimeout(annMaybePop,1500);return}   // 有其他視窗（例如付款結果）就等一下再跳
@@ -6295,7 +6296,9 @@ async function planLoad(day){
   }catch(e){PLAN.groups={};PLAN.catalog={};alert('讀取採購清單失敗：'+(e.code||e.message))}
   PLAN.ok=true;PLAN.loading=false;
 }
-function openPlan(day){
+function openPlanTop(){openPlan(today8(),true)}   // 主畫面「🛒 採購支出」按鈕：直接打開今天的採購支出
+function openPlan(day,top){
+  PLAN.fromTop=!!top;                                  // 從主畫面打開：右上角是「關閉」；從收銀盤點打開：「返回收銀盤點」
   viewingOrders=viewingStats=viewingTrack=false;
   $('mBox').className='m-box xl';
   PLAN.ok=false;PLAN.day=day||PLAN.day||shiftDay(today8(),1);
@@ -6330,7 +6333,7 @@ async function planQRender(){
   box.innerHTML=R.length?`<div class="fm-line"><span>找到 <b>${R.length}</b> 筆（所有日期）</span><span>合計 <b>$${Math.round(tot*10)/10}</b></span></div><div class="tbw"><table style="min-width:640px"><thead><tr><th>日期</th><th>群組</th><th>品項</th><th>數量</th><th>單價</th><th>金額</th><th>備註</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`:'<div style="text-align:center;color:var(--mu);padding:16px">所有日期都找不到符合的採購紀錄</div>';
 }
 function renderPlan(){
-  const head=`<div class="oh"><h3>🛒 採購支出</h3><button onclick="openCash(CASH&&CASH.day?CASH.day:undefined,'exp')">返回收銀盤點</button></div>`;
+  const head=`<div class="oh"><h3>🛒 採購支出</h3>${PLAN.fromTop?'<button onclick="PLAN.fromTop=false;openCash(PLAN.day,\'exp\')">💵 收銀盤點</button><button onclick="closeModal()">關閉</button>':`<button onclick="openCash(CASH&&CASH.day?CASH.day:undefined,'exp')">返回收銀盤點</button>`}</div>`;
   if(!PLAN.ok){
     $('mBox').innerHTML=head+'<div style="text-align:center;color:var(--mu);padding:30px">讀取中…</div>';
     if(!PLAN.loading)planLoad(PLAN.day).then(()=>renderPlan());
