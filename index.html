@@ -1601,7 +1601,7 @@ function closeModal(){if(EDADD){EDADD=false;renderEdit();return}viewingOrders=vi
 
 /* ===== 取餐資訊 ===== */
 const newP=()=>({name:'',flavor:'',spice:'',salt:'',note:''});
-const CK={name:'',phone:'',time:'',note:'',gear:[],pay:'現金',pct:100,off:0,err:false,src:'現場',people:[newP()],late:false,lateD:'',lateT:'',lateStatus:'picked',latePaid:true,lateNo:'',walkin:WALKIN_PAGE,x5:'',lpMode:''};
+const CK={name:'',phone:'',time:'',note:'',gear:[],pay:'現金',pct:100,off:0,err:false,src:'現場',dine:'',people:[newP()],late:false,lateD:'',lateT:'',lateStatus:'picked',latePaid:true,lateNo:'',walkin:WALKIN_PAGE,x5:'',lpMode:''};
 const plabel=i=>(CK.people[i].name||'').trim()||'第'+(i+1)+'位';
 
 /* 客人最早可選的取餐時間：17:30 開店，最快 17:40 才做得出來，所以 06:00～17:40 之間預約都只能選 17:40 以後 */
@@ -2276,11 +2276,12 @@ const bankBox=amt=>`<div class="modal-tip" style="text-align:center;border-left-
   <img src="transfer-qr.jpg" alt="轉帳 QR Code" style="width:min(260px,80%);margin:8px auto 4px;display:block;border-radius:10px"><br>
   <span class="mu">開啟銀行 APP 掃描 QR Code（或手動輸入帳號）。轉帳前請再確認帳號與金額，轉完請向店員出示轉帳成功畫面。</span></div>`;
 function copyAcct(){try{navigator.clipboard.writeText(BANK.acct).then(()=>toast('已複製帳號'))}catch(e){prompt('請長按複製帳號',BANK.acct)}}
+const SRC_LIST=['內用','現場','線上','電話'];          // 訂單來源（排序：內用、現場、線上、電話）
 const chip=(key,v)=>`<button class="chip${CK[key]===v?' on':''}" onclick="pick('${key}','${v}')">${v}</button>`;
 const gearChip=v=>`<button class="chip${CK.gear.includes(v)?' on':''}" onclick="toggleGear('${v}')">${v}</button>`;
 function pick(key,v){CK[key]=CK[key]===v?'':v;if(key==='pay'&&v==='Linepay'&&CK.pay==='Linepay'&&isAdmin&&!CK.lpMode)CK.lpMode='scan';renderCheckout()}
 const GEAR_EX=['需餐具','不需餐具'];
-const gearOK=()=>CK.gear.includes('需餐具')||CK.gear.includes('不需餐具')||(isAdmin&&CK.late);   // 補單可以不填
+const gearOK=()=>CK.gear.includes('需餐具')||CK.gear.includes('不需餐具')||(isAdmin&&CK.late)||(isAdmin?CK.src==='內用':CK.dine==='內用');   // 內用用店內餐具，不用選   // 補單可以不填
 function toggleGear(v){
   if(GEAR_EX.includes(v)){CK.gear=CK.gear.filter(x=>!GEAR_EX.includes(x));CK.gear.push(v)}   // 二選一
   else if(CK.gear.includes(v))CK.gear=CK.gear.filter(x=>x!==v);
@@ -2401,6 +2402,8 @@ function renderCheckout(){
    <div id="ckMiss">${e?ckMissHtml():''}</div>
    <div class="fm-sec">
     ${isAdmin?'':(WALKIN_PAGE?'<div class="modal-tip" style="margin:0 0 8px">🍴 現場點餐：姓名、電話不用填，下單後依取餐時間到櫃台取餐即可。</div>':'')}
+    ${isAdmin?'':`<div class="fm-row${e&&!CK.dine?' err':''}" id="ckRowDine"><b>用餐方式*</b><div class="chips"><button class="chip dine${CK.dine==='內用'?' on':''}" onclick="pick('dine','內用')">🍽 內用</button><button class="chip dine${CK.dine==='外帶'?' on':''}" onclick="pick('dine','外帶')">🥡 外帶</button></div></div>
+    <div class="fm-err">請選擇「內用」或「外帶」</div>`}
     <div class="fm-row${e&&!nameValid()?' err':''}" id="ckRowName"><b>訂購人${loose()?'':'*'}</b><input id="ckName" value="${esc(CK.name)}" placeholder="${loose()?'選填（預設現場客）':'請輸入訂購人姓名 (必填)'}" oninput="CK.name=this.value"></div>
     <div class="fm-err">請輸入訂購人姓名</div>
     <div class="fm-row${e&&!phoneValid()?' err':''}" id="ckRowPhone"><b>電話${loose()?'':'*'}</b><input value="${esc(CK.phone)}" inputmode="numeric" maxlength="12" placeholder="${loose()?'選填 0912-345-678':'例如: 0912-345-678'}" oninput="fmtPhone(this)"></div>
@@ -2414,7 +2417,7 @@ function renderCheckout(){
     <div class="fm-err">${isAdmin?'請輸入正確的取餐時間（24 小時制，例如 17:30）':`請輸入正確的取餐時間（24 小時制，例如 17:40），不能早於 ${minPickHM()}${prepPickInfo()?`（店家備料中，${prepPickInfo().doneHM} 備料完成）`:''}`}</div>
      ${!isAdmin&&prepPickInfo()?`<div class="mu" style="font-size:12.5px;margin:-4px 0 8px;color:var(--ac2)">🟡 店家備料中，${prepPickInfo().doneHM} 備料完成，最快 ${prepPickInfo().pickHM} 可取餐</div>`:''}
     ${!isAdmin&&!prepPickInfo()&&curStatus(svNow()).s==='營業中'&&waitMin()?`<div class="mu" style="font-size:12.5px;margin:-4px 0 8px;color:var(--ac2)">⏱ 目前約等候 ${waitMin()} 分鐘，最快約 ${twHM(svNow()+waitMin()*60000)} 可取餐，取餐時間建議選這個時間之後</div>`:''}
-    ${isAdmin?`<div class="fm-row"><b>訂單來源</b><div class="chips">${['現場','線上','電話'].map(v=>chip('src',v)).join('')}</div></div>
+    ${isAdmin?`<div class="fm-row"><b>訂單來源</b><div class="chips">${SRC_LIST.map(v=>chip('src',v)).join('')}</div></div>
     <div class="fm-row"><b>補單</b><div class="chips"><button class="chip${CK.late?' on':''}" onclick="toggleLate()">📝 這是補單（事後補登）</button></div></div>${CK.late?lateBlock():''}`:''}
     <div class="fm-row"><b>${CK.people.length>1?'整單備註':'顧客備註'}</b><input value="${esc(CK.note)}" placeholder="特殊需求 (例如:多蒜、少雞油)" oninput="CK.note=this.value"></div>
    </div>
@@ -2455,7 +2458,7 @@ function submitCheckout(){
   if(ckMissing().length){renderCheckout();ckJump();return}   // 有沒填好的：上方列出缺什麼，並跳到第一個
   const t=calcTotals();
   window.pendingOrder={
-    name:CK.name.trim()||'現場客',phone:CK.phone,src:isAdmin?(CK.src||'現場'):(CK.walkin?'現場':'線上'),time:CK.time,note:CK.note.trim(),
+    name:CK.name.trim()||'現場客',phone:CK.phone,src:isAdmin?(CK.src||'現場'):(CK.dine==='內用'?'內用':(CK.walkin?'現場':'線上')),time:CK.time,note:CK.note.trim(),
     flavor:CK.people[0].flavor||'原味',spice:CK.people[0].spice||'不辣',salt:CK.people[0].salt||'正常',
     gear:[...CK.gear],pay:CK.pay,items:JSON.parse(JSON.stringify([...cart,...promoGiftItems(t.promo)])),
     subtotal:t.sub,extra:t.extra,discount:t.disc,total:t.total
@@ -2497,6 +2500,7 @@ function backToForm(){CK.err=false;renderCheckout()}
 /* ===== 填寫取餐資訊：告訴客人少填了什麼 ===== */
 function ckMissing(){
   const m=[];
+  if(!isAdmin&&!CK.dine)m.push(['ckRowDine','請選擇「用餐方式」：內用或外帶']);
   if(!nameValid())m.push(['ckRowName','請填寫「訂購人」姓名']);
   if(!phoneValid())m.push(['ckRowPhone',CK.phone?'「電話」格式不對：請輸入 09 開頭的 10 碼手機號碼':'請填寫「電話」（09 開頭的手機號碼）']);
   if(!timeOK())m.push(['ckRowTime',!CK.time?'請選擇「取餐時間」':`「取餐時間」不正確：最快 ${isAdmin?'':minPickHM()+' '}可取餐，請重新選擇`]);
@@ -2631,7 +2635,7 @@ function showDone(o){
    <div class="m-btns">${isAdmin?'':'<button class="btn-cancel" onclick="finishOrder();openTrack()">查看訂單進度</button>'}<button class="btn-confirm" onclick="finishOrder()">完成</button></div>`;
 }
 function finishOrder(){
-  Object.assign(CK,{name:'',phone:'',time:'',note:'',gear:[],pay:'現金',pct:100,off:0,err:false,src:'現場',people:[newP()],late:false,lateD:'',lateT:'',lateStatus:'picked',latePaid:true,lateNo:'',walkin:WALKIN_PAGE,x5:'',lpMode:''});curP=0;
+  Object.assign(CK,{name:'',phone:'',time:'',note:'',gear:[],pay:'現金',pct:100,off:0,err:false,src:'現場',dine:'',people:[newP()],late:false,lateD:'',lateT:'',lateStatus:'picked',latePaid:true,lateNo:'',walkin:WALKIN_PAGE,x5:'',lpMode:''});curP=0;
   window.pendingOrder=null;
   OVR={};cart=[];renderCart();renderGrid();closeModal();
 }
@@ -2852,7 +2856,7 @@ function renderOrders(){
     const nx=o.status==='new'&&rv?['reserved','✅ 接受預訂']:NEXT[o.status];
     const cdOn=cdCfg().on,cdCur=cdShow&&cdShow.id===o.id;
     return `<div class="oc st-${o.status}"${cdCur?' style="outline:3px solid var(--ac);outline-offset:2px"':''}>
-     <div class="oc-h"${cdOn?` onclick="cdShowOrder('${o.id}')" style="cursor:pointer" title="點一下：在客顯螢幕顯示這張訂單"`:''}><b>#${esc(o.no)}</b>${cdCur?'<span style="background:var(--ac);color:#000;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:800">🖥 客人螢幕顯示中</span>':''}<span class="oc-t">取餐 ${esc(o.time)}</span>${rv?`<span style="background:#2563eb;color:#fff;border-radius:6px;padding:1px 8px;font-weight:800">📅 預訂${o.status==='reserved'?'・'+twHM(pickMs(o)-RSV_REMIND*60000)+' 提醒':''}</span>`:''}<span style="background:rgba(var(--acr),.18);border:1px solid var(--ac);color:var(--ac2);border-radius:6px;padding:1px 8px;font-weight:800">📦 共 ${itemCnt(o)} 項</span>${o.late?'<span class="mu" style="color:var(--bad)">【補單】</span>':''}${o.src&&o.src!=='線上'?`<span class="mu">【${esc(o.src)}】</span>`:''}<span class="oc-s">${ST[o.status]||esc(o.status)}</span></div>
+     <div class="oc-h"${cdOn?` onclick="cdShowOrder('${o.id}')" style="cursor:pointer" title="點一下：在客顯螢幕顯示這張訂單"`:''}><b>#${esc(o.no)}</b>${cdCur?'<span style="background:var(--ac);color:#000;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:800">🖥 客人螢幕顯示中</span>':''}<span class="oc-t">取餐 ${esc(o.time)}</span>${rv?`<span style="background:#2563eb;color:#fff;border-radius:6px;padding:1px 8px;font-weight:800">📅 預訂${o.status==='reserved'?'・'+twHM(pickMs(o)-RSV_REMIND*60000)+' 提醒':''}</span>`:''}<span style="background:rgba(var(--acr),.18);border:1px solid var(--ac);color:var(--ac2);border-radius:6px;padding:1px 8px;font-weight:800">📦 共 ${itemCnt(o)} 項</span>${o.late?'<span class="mu" style="color:var(--bad)">【補單】</span>':''}${o.src==='內用'?`<span style="background:#e0b040;color:#1a1204;border-radius:99px;padding:1px 10px;font-weight:900;margin:0 4px">🍽 內用</span>`:o.src&&o.src!=='線上'?`<span class="mu">【${esc(o.src)}】</span>`:''}<span class="oc-s">${ST[o.status]||esc(o.status)}</span></div>
      <div class="oc-b">
       <div>${esc(o.name)}　<a href="tel:${esc(o.phone)}">${esc(o.phone)}</a> <span class="cb" data-ph="${esc(o.phone||'')}"></span></div>
       ${anomalies(o).length?`<div style="color:#fff;background:var(--bad);border-radius:8px;padding:4px 10px;font-weight:700;font-size:13px;margin:3px 0">⚠ 金額異常，請核對：${esc(anomalies(o).join('；'))}</div>`:''}
@@ -4294,7 +4298,7 @@ function renderEdit(){
     <div class="fm-row"><b>下單日期</b>${isManager()?`<div class="tf"><input type="date" id="edD" style="flex:1.2" value="${esc(ED.d)}" oninput="ED.d=this.value">${timeField('edAt','edAt24',timeSlots(true))}</div>`:`<span style="color:var(--mu)">${esc(ED.d)} ${esc(ED.at)}（只有店長可以修改）</span>`}</div>
     <div class="fm-row"><b>取餐時間</b>${timeField('ed','edTime24',timeSlots(true))}</div>
     <div class="fm-row"><b>${multi?'整單備註':'顧客備註'}</b><input value="${esc(ED.note)}" oninput="ED.note=this.value"></div>
-    <div class="fm-row"><b>訂單來源</b><div class="chips">${['現場','線上','電話'].map(v=>edChip('src',v)).join('')}</div></div>
+    <div class="fm-row"><b>訂單來源</b><div class="chips">${SRC_LIST.map(v=>edChip('src',v)).join('')}</div></div>
     <div class="fm-row"><b>訂單狀態</b><div class="chips">${Object.entries(ST).map(([k,t])=>`<button class="chip${ED.status===k?' on':''}" onclick="edPick('status','${k}')">${t}</button>`).join('')}</div></div>
    </div>
    ${pblocks}
@@ -4709,6 +4713,7 @@ function prnKitchenRows(o,title){
   const R=[];let P=peopleOf(o);
   if(title&&P)P=P.filter(pp=>pp.items.length);        // 溫食單：沒點溫食的人不列
   R.push({t:title||'廚房單',s:2,b:true,a:'c'},{t:'#'+o.no,s:3,b:true,a:'c'},{t:'取餐 '+(o.time||''),s:2,b:true,a:'c'});
+  if(o.src==='內用')R.push({t:'★ 內用 ★',s:3,b:true,a:'c'});
   R.push({t:((o.src&&o.src!=='線上')?o.src:'線上')+'　'+prnPayTxt(o)+(o.late?'　【補單】':''),s:1,a:'c'},{t:'共 '+itemCnt(o)+' 項',s:2,b:true,a:'c'},{dash:1});
   const addItems=(items)=>items.forEach(x=>{
     R.push({t:x.name+'  ×'+x.qty,s:2,b:true});
@@ -4738,6 +4743,7 @@ function prnKitchenRows(o,title){
 function prnReceiptRows(o){
   const R=[],P=peopleOf(o),sub=(o.items||[]).reduce((a,x)=>a+(+x.price||0)*(+x.qty||0),0);
   R.push({t:brandRcpt(),s:2,b:true,a:'c'},{t:'收　據',s:1,a:'c'},{gap:4},{t:'#'+o.no+'　取餐 '+(o.time||''),s:2,b:true,a:'c'});
+  if(o.src==='內用')R.push({t:'★ 內用 ★',s:2,b:true,a:'c'});
   R.push({t:((o.src&&o.src!=='線上')?o.src:'線上')+'　'+fmtDT(o.paidAt||o.createdAt||Date.now())+(o.late?'　【補單】':''),s:1,a:'c'},{dash:1});
   const addItems=(items)=>items.forEach(x=>{
     R.push({l:x.name+' ×'+x.qty,r:'$'+((+x.price||0)*(+x.qty||0)),s:2,b:true});
