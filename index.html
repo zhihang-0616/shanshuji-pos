@@ -104,6 +104,11 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .card:hover{border-color:var(--ac);transform:translateY(-2px);box-shadow:0 6px 12px rgba(var(--acr2),.15)}.card:active{transform:scale(.98)}
 .card.sold-out{opacity:.85;filter:grayscale(100%) brightness(.8)}
 .card.sold-out .n{padding-right:66px}
+#ptip{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);z-index:70;width:min(440px,calc(100vw - 24px));box-sizing:border-box;display:flex;align-items:center;gap:10px;padding:12px 12px 12px 14px;background:#2a1a0c;border:2px solid var(--ac);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.55);color:var(--tx);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s}
+#ptip.on{opacity:1;pointer-events:auto;transform:translate(-50%,0)}#ptip.ok{border-color:var(--ok)}
+#ptip .pt-ic{font-size:26px;line-height:1}#ptip .pt-tx{flex:1;min-width:0;font-size:13.5px;line-height:1.45}#ptip .pt-tx b{display:block;font-size:15px;color:var(--ac2)}
+#ptip .pt-add{border:none;border-radius:10px;background:var(--ac);color:#1a1204;font:inherit;font-weight:900;padding:10px 12px;white-space:nowrap;cursor:pointer;min-height:44px}
+#ptip .pt-x{border:none;background:none;color:var(--mu);font-size:16px;cursor:pointer;min-width:32px;min-height:44px}
 .card.paused{filter:grayscale(100%) brightness(.85);opacity:.9;cursor:not-allowed}.is-admin .card.paused{filter:none;opacity:1;cursor:pointer;border-style:dashed;border-color:#f5b800}
 .card .bp{display:inline-block;margin-top:6px;font-size:12px;font-weight:800;color:#ffe0a0;background:rgba(0,0,0,.45);border:1px solid rgba(255,200,90,.55);border-radius:8px;padding:2px 8px}
 .ph .bpn{margin-top:6px;color:#ffd27a;font-weight:800}.nv.bpz small{color:#ffd27a;opacity:1;font-weight:800}
@@ -1529,10 +1534,11 @@ function add(name,price,id){
   const e=cart.find(x=>x.id===id&&x.p===curP);
   if(e)e.qty++;else{const id0=baseId(id),inc=incText(find(id0),catOf(id0));cart.push(inc?{id,name,price,qty:1,p:curP,inc}:{id,name,price,qty:1,p:curP})}
   renderCart();renderGrid();
+  setTimeout(()=>{try{promoItemTip(baseId(id))}catch(e){}},30);   // 這個品項有優惠：跳提醒
 }
-function qty(j,d){const e=cart[j];if(!e)return;if(d<0&&isMultiNoodle(e)&&prodQty(baseId(e.id),e.p||0)+d<2){toast(`「${itemName(e.id)}」選了「多數麵食獨立分開裝」，同商品需要 2 份以上；要減少請先刪除這一項，再重新選擇包裝方式`);return}if(d>0&&!isAdmin&&soldLine(e.id)){toast(`「${e.name}」已售完`);return}if(d>0&&!canAdd(e.id)){toast(`「${itemName(e.id)}」今日數量不足，無法再增加`);return}e.qty+=d;if(e.qty<=0)cart.splice(j,1);renderCart();renderGrid()}
+function qty(j,d){const e=cart[j];if(!e)return;if(d<0&&isMultiNoodle(e)&&prodQty(baseId(e.id),e.p||0)+d<2){toast(`「${itemName(e.id)}」選了「多數麵食獨立分開裝」，同商品需要 2 份以上；要減少請先刪除這一項，再重新選擇包裝方式`);return}if(d>0&&!isAdmin&&soldLine(e.id)){toast(`「${e.name}」已售完`);return}if(d>0&&!canAdd(e.id)){toast(`「${itemName(e.id)}」今日數量不足，無法再增加`);return}e.qty+=d;if(e.qty<=0)cart.splice(j,1);renderCart();renderGrid();if(d>0&&e)setTimeout(()=>{try{promoItemTip(baseId(e.id))}catch(_){}} ,30)}
 function removeItem(j){cart.splice(j,1);renderCart();renderGrid()}
-function clearCart(){OVR={};cart=[];CK.people=[newP()];curP=0;renderCart();renderGrid()}
+function clearCart(){OVR={};PTIP_SEEN={};try{promoTipHide()}catch(e){}cart=[];CK.people=[newP()];curP=0;renderCart();renderGrid()}
 function selPerson(i){curP=i;renderCart();renderGrid()}
 function multiQuick(){            // 手機：不用展開明細，直接開始多人分開點
   const c=document.querySelector('.cart'),empty=!cart.length;
@@ -3631,6 +3637,49 @@ function promoAddList(list){
   }
   if(n)toast('✅ 已加入購物車');
 }
+/* ===== 點到有優惠的品項：馬上跳提醒（2026-12-29）=====
+   例：點「雞冠」→「雞冠買一送一，再點 1 份就免費」；點「煙燻雞胸」→「滿 $250 可用 $50 加購，還差 $X」
+   達到條件時改成「✅ 已套用，結帳自動折抵」。同一個優惠狀態沒變就不重複提醒。 */
+let PTIP_SEEN={},PTIP_T=null,PTIP_O=null,PTIP_B='';
+function promoTipFor(b){
+  if(!b||typeof promoNudges!=='function')return[];
+  return promoNudges().filter(o=>{const r=o.r;return[r.item,r.a,r.b,r.buy,r.get,r.gift].includes(b)});
+}
+function promoTipOk(o){
+  const r=o.r,n=v=>+v||0,X=Math.max(1,n(r.bx)),Y=Math.max(1,n(r.gy));
+  if(r.type==='bxg')return`✅ 已套用！${X+Y} 份只算 ${X} 份的錢，結帳自動折抵`;
+  if(r.type==='addon')return`✅ 已達 $${n(r.min)}，「${pName(r.item)}」只算 $${n(r.price)}，結帳自動折抵 $${Math.max(0,pPrice(r.item)-n(r.price))}`;
+  if(r.type==='special')return'✅ 特價已自動套用';
+  if(r.type==='second')return'✅ 第二件已自動打折';
+  if(r.type==='combo')return'✅ 已成套，組合價自動套用';
+  if(r.type==='bxgy'||r.type==='gift')return'✅ 已達條件，贈品會自動加入訂單';
+  return'✅ 已套用，結帳自動折抵';
+}
+function promoItemTip(b,force){
+  if(window._pzAdding||typeof DLV!=='undefined'&&DLV)return;
+  const L=promoTipFor(b);if(!L.length)return;
+  const o=L.find(x=>!x.ok)||L[0];                       // 還沒達成的優先提醒
+  const key=o.r.id+'|'+(o.ok?'ok':String(o.sub||''));
+  if(PTIP_SEEN[o.r.id]===key&&!force)return;          // 狀態沒變就不重複跳（差多少、已套用有變化才再跳）
+  PTIP_SEEN[o.r.id]=key;PTIP_O=o;PTIP_B=b;
+  let el=$('ptip');
+  if(!el){el=document.createElement('div');el.id='ptip';document.body.appendChild(el)}
+  const nAdd=o.add?o.add.reduce((a,x)=>a+x[1],0):0;
+  el.innerHTML=`<div class="pt-ic">${o.ic||'🎉'}</div>
+   <div class="pt-tx"><b>${esc(o.t)}</b><div>${o.ok?esc(promoTipOk(o)):(o.sub||'結帳時自動折抵，不用出示、不用輸入代碼')}</div></div>
+   ${!o.ok&&o.add?`<button class="pt-add" onclick="promoTipAdd()">＋ ${o.r.type==='addon'?'加購':'再加'}${nAdd>1?' '+nAdd+' 份':''}</button>`:''}
+   <button class="pt-x" onclick="promoTipHide()" aria-label="關閉">✕</button>`;
+  {const c=document.querySelector('.cart');el.style.bottom=innerWidth<=900&&c?Math.max(24,innerHeight-c.getBoundingClientRect().top+10)+'px':''}   // 手機：放在購物車列上面
+  el.className='on'+(o.ok?' ok':'');
+  clearTimeout(PTIP_T);PTIP_T=setTimeout(promoTipHide,o.ok?5000:9000);
+}
+function promoTipHide(){const el=$('ptip');if(el)el.className='';clearTimeout(PTIP_T)}
+function promoTipAdd(){
+  const o=PTIP_O;if(!o||!o.add)return;
+  window._pzAdding=true;try{promoAddList(o.add)}finally{window._pzAdding=false}
+  promoTipHide();setTimeout(()=>promoItemTip(PTIP_B),60);
+}
+
 /* ---------- 按「下一步」前：列出所有優惠、差多少、可以直接加入 ---------- */
 function promoNudges(){
   const L=pzList(),PR=promoCalc(cart,promoCh()),net1=PR.net1!=null?PR.net1:PR.net;
